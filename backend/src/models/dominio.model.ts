@@ -104,6 +104,25 @@ export function travaDeDominioDesligada(): boolean {
   return process.env.CAMPANHA_SEM_TRAVA_DOMINIO === '1';
 }
 
+/**
+ * Blindagem de producao: recusa subir a API quando CAMPANHA_SEM_TRAVA_DOMINIO esta ligado em
+ * producao. Chamar no boot, junto de validarDominioInterno() e validarChavesJwt(), com a mesma
+ * forma de detectar producao (NODE_ENV === 'production'). O flag derruba a trava de dominio e
+ * aceita destinatario de qualquer dominio — util so em teste LOCAL, nunca em producao, onde
+ * contraria a afirmacao "so internos" e quebra o contrato N2 AT1 (CT-C2). Como DEFAULT OFF, com o
+ * flag ausente ou != '1' a producao sobe normal (e o caso da VM hoje, com o flag em 0). Fora de
+ * producao nada muda: o flag continua permitido para teste. A mensagem cita so o NOME da variavel,
+ * nunca o valor.
+ */
+export function validarTravaDominio(): void {
+  if (process.env.NODE_ENV !== 'production') return;
+  if (travaDeDominioDesligada()) {
+    throw new Error('CAMPANHA_SEM_TRAVA_DOMINIO não pode ficar ligado em produção: ele derruba a trava '
+      + 'de domínio da campanha e aceita destinatário de qualquer domínio, contra a regra "só internos". '
+      + 'Vale só em ambiente de teste local. Desligue-o (ausente ou 0) para a API subir em produção.');
+  }
+}
+
 /** O e-mail pode receber campanha: termina num dominio interno ou esta liberado na lista. */
 export function destinatarioInterno(email: string): boolean {
   if (travaDeDominioDesligada()) return true;
