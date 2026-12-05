@@ -11,4 +11,7 @@ export function rotasVarreduras(r: Router) {
   // W01: antes de /scans/:id ("configuracao" nao e id).
   r.get('/scans/configuracao', exigeToken, exigePerfil(...OPERADORES), wrap(varreduraController.configuracao));
   r.get('/scans/:id', exigeToken, exigePerfil(...OPERADORES), wrap(varreduraController.detalhe));
+  // W09: cancelar a varredura em curso e repetir a encerrada.
+  r.post('/scans/:id/cancelar', exigeToken, exigePerfil(...OPERADORES), wrap(varreduraController.cancelar));
+  r.post('/scans/:id/repetir', exigeToken, exigePerfil(...OPERADORES), wrap(varreduraController.repetir));
 }

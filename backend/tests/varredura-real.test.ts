@@ -345,3 +345,71 @@ describe('worker', () => {
     await assert.rejects(prisma.scan.update({ where: { id: simulada.id }, data: { modo: 'OUTRO' } }), /Scan_modo_check/);
   });
 });
+
+// W09 — cancelar e repetir a varredura REAL: o cancelamento e pelo status, e o worker so grava
+// varredura em andamento, entao a cancelada no meio para o worker sem achado nem registro de falha.
+describe('W09: cancelar e repetir a real', () => {
+  const cancelar = (id: string) => chamar('POST', `/scans/${id}/cancelar`, { token: analista });
+  const repetir = (id: string) => chamar('POST', `/scans/${id}/repetir`, { token: analista });
+
+  it('cancelada na fila: o worker nao a pega, e o tempo nao a conclui', async () => {
+    await esvaziarFila();
+    const id = await pedirReal(await novoAtivo());
+    await prisma.scan.update({ where: { id }, data: { criadoEm: new Date(Date.now() - 10 * 60_000) } });
+    const r = await cancelar(id);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.dados.status, 'CANCELADA', 'na real o tempo nao conclui: cancela mesmo antiga');
+    assert.equal(r.body.dados.modo, 'REAL');
+    assert.equal(r.body.dados.etapa, 'Cancelada');
+    assert.equal(await servico.processarProxima(scanners), null);
+    const reg = await prisma.auditLog.findFirst({ where: { acao: 'CANCELAR_VARREDURA', detalhe: { contains: id } } });
+    assert.match(reg?.detalhe ?? '', /estava EM_FILA \[modo REAL\]$/);
+  });
+
+  it('cancelada no meio do Nuclei: o worker para, nada e gravado, nenhuma falha registrada', async () => {
+    await esvaziarFila();
+    const id = await pedirReal(await novoAtivo());
+    let respostaCancelar: Awaited<ReturnType<typeof cancelar>> | undefined;
+    varrerNuclei = async (_u, _p, aoLinha) => {
+      aoLinha('{"percent":"50","requests":"10","errors":"0"}');
+      respostaCancelar = await cancelar(id);
+      return { versao: 'v3.11.1', saida: `${RESULTADO_NUCLEI}\n` };
+    };
+    assert.equal(await servico.processarProxima(scanners), id);
+    assert.equal(respostaCancelar?.status, 200, JSON.stringify(respostaCancelar?.body));
+    const progressoNoCancelamento = respostaCancelar!.body.dados.progresso as number;
+    assert.ok(progressoNoCancelamento > 0 && progressoNoCancelamento < 100, `progresso: ${progressoNoCancelamento}`);
+
+    const lida = await lerScan(id);
+    assert.equal(lida.status, 'CANCELADA');
+    assert.equal(lida.concluidoEm, null);
+    assert.equal(lida.erro, null);
+    assert.equal(lida._count.findings, 0, 'o worker nao grava achado na cancelada');
+    assert.equal(lida.progresso, progressoNoCancelamento, 'o progresso fica onde estava');
+    assert.equal(await prisma.auditLog.count({ where: { acao: { in: ['FALHA_VARREDURA_REAL', 'CONCLUIR_VARREDURA_REAL'] }, detalhe: { contains: id } } }), 0);
+  });
+
+  it('nao cancela a que falhou (409 VARREDURA_JA_FALHOU); repete no modo real, com a allowlist', async () => {
+    await esvaziarFila();
+    const ativoId = await novoAtivo();
+    const id = await pedirReal(ativoId);
+    varrerNuclei = async () => {
+      throw new FalhaScanner('Nuclei fora do ar');
+    };
+    await servico.processarProxima(scanners);
+    const r = await cancelar(id);
+    esperaErro(r, 409, 'VARREDURA_JA_FALHOU');
+    assert.equal(r.body.mensagem, 'A varredura já terminou com falha e não pode mais ser cancelada');
+
+    process.env.VARREDURA_REAL = '0';
+    esperaErro(await repetir(id), 422, 'VARREDURA_REAL_DESLIGADA');
+    process.env.VARREDURA_REAL = '1';
+    const nova = await repetir(id);
+    assert.equal(nova.status, 201, JSON.stringify(nova.body));
+    assert.equal(nova.body.dados.repeteVarreduraId, id);
+    const gravada = await prisma.scan.findUniqueOrThrow({ where: { id: nova.body.dados.scanId } });
+    assert.deepEqual([gravada.modo, gravada.status, gravada.assetId], ['REAL', 'EM_FILA', ativoId]);
+    const reg = await prisma.auditLog.findFirst({ where: { acao: 'REPETIR_VARREDURA', detalhe: { contains: gravada.id } } });
+    assert.match(reg?.detalhe ?? '', new RegExp(`repete ${id} \\[modo REAL\\]$`));
+  });
+});

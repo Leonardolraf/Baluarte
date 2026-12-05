@@ -291,6 +291,8 @@ describe('B26: progresso consultável', () => {
     const lido = await lerComProgresso(scanId);
     for (const campo of ['modo', 'erro', 'iniciadoEm', 'atualizadoEm'])
       assert.ok(!(campo in lido), `a simulada sai sem o campo ${campo} do modo real`);
+    // `canceladoEm` (W09) so e preenchido pelo cancelamento.
+    assert.equal(gravado.canceladoEm, null);
   });
 
   it('GET /scans/:id devolve só a varredura, no mesmo formato da lista', async () => {

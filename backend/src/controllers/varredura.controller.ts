@@ -29,3 +29,17 @@ export async function detalhe(req: Request, res: Response) {
   const { id } = validar(req.params, CONSULTA);
   enviar(res, 200, { status: 'sucesso', dados: await varreduraService.detalhe(String(id)) });
 }
+
+/** POST /scans/:id/cancelar (W09; Administrador/Analista): cancela a varredura em fila ou em andamento. */
+export async function cancelar(req: Request, res: Response) {
+  const { id } = validar(req.params, CONSULTA);
+  const dados = await varreduraService.cancelar(usuarioDe(req).id, String(id));
+  enviar(res, 200, { status: 'sucesso', mensagem: 'Varredura cancelada', dados });
+}
+
+/** POST /scans/:id/repetir (W09; Administrador/Analista): nova varredura no mesmo ativo. */
+export async function repetir(req: Request, res: Response) {
+  const { id } = validar(req.params, CONSULTA);
+  const dados = await varreduraService.repetir(usuarioDe(req).id, String(id));
+  enviar(res, 201, { status: 'sucesso', mensagem: 'Varredura enfileirada com sucesso', dados });
+}

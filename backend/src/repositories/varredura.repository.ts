@@ -2,9 +2,13 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/db.js';
 import { registrarCriacaoDosAchados } from './vulnerabilidade.repository.js';
 import type { ModoVarredura } from '../models/varreduraReal.model.js';
+import { STATUS_VARREDURA_EM_CURSO } from '../models/dominio.model.js';
 
-/** Status em que a varredura ja terminou (RN-003 libera o ativo): concluida ou, no modo real, falhou. */
-export const STATUS_TERMINADA = ['CONCLUIDA', 'FALHOU'];
+/**
+ * Filtro das varreduras em curso (fila ou andamento): as unicas que ocupam o ativo (RN-003) e que
+ * ainda mudam. Concluida, falha (W01) e cancelada (W09) liberam o ativo e nunca voltam a andar.
+ */
+const EM_CURSO = { in: [...STATUS_VARREDURA_EM_CURSO] };
 
 /**
  * Cria a varredura em fila, se o ativo nao tiver outra em curso (RN-003). A linha do ativo
@@ -14,7 +18,7 @@ export const STATUS_TERMINADA = ['CONCLUIDA', 'FALHOU'];
 export function criarSeLivre(assetId: string, modo: ModoVarredura = 'SIMULADO', etapaFila?: string) {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${assetId} FOR UPDATE`;
-    const emCurso = await tx.scan.findFirst({ where: { assetId, status: { notIn: STATUS_TERMINADA } } });
+    const emCurso = await tx.scan.findFirst({ where: { assetId, status: EM_CURSO } });
     if (emCurso) return null;
     // Os achados so nascem na conclusao: na simulada, pela leitura (cicloVarredura.service.ts);
     // na real, pelo worker (varreduraReal.service.ts), que tambem grava progresso e etapa.
@@ -42,22 +46,27 @@ export function iniciarAndamento(limiteFila: Date, limiteConclusao: Date) {
   });
 }
 
-/** Varreduras SIMULADAS ainda nao concluidas que ja passaram da duracao total (a real e do worker). */
+/**
+ * Varreduras SIMULADAS em curso que ja passaram da duracao total (a real e do worker; a cancelada,
+ * W09, nunca conclui).
+ */
 export function listarVencidas(limiteConclusao: Date) {
   return prisma.scan.findMany({
-    where: { modo: 'SIMULADO', status: { not: 'CONCLUIDA' }, criadoEm: { lte: limiteConclusao } },
+    where: { modo: 'SIMULADO', status: EM_CURSO, criadoEm: { lte: limiteConclusao } },
     select: { id: true, criadoEm: true },
   });
 }
 
 /**
  * Conclui a varredura e grava os achados numa transacao. So uma leitura concorrente vence
- * a troca de status; a outra recebe count 0 e sai sem sortear achados.
+ * a troca de status; a outra recebe count 0 e sai sem sortear achados. O UPDATE trava a linha:
+ * se um cancelamento (W09) gravou antes, o Postgres reavalia o WHERE depois da trava, a varredura
+ * ja esta CANCELADA e a conclusao sai com count 0, sem achado.
  */
 export function concluirComAchados(scanId: string, concluidoEm: Date, gerarAchados: () => Prisma.FindingCreateManyInput[]) {
   return prisma.$transaction(async (tx) => {
     const { count } = await tx.scan.updateMany({
-      where: { id: scanId, modo: 'SIMULADO', status: { not: 'CONCLUIDA' } },
+      where: { id: scanId, modo: 'SIMULADO', status: EM_CURSO },
       data: { status: 'CONCLUIDA', concluidoEm },
     });
     if (count === 0) return;
@@ -137,5 +146,40 @@ export function listarAbandonadas(limite: Date) {
   return prisma.scan.findMany({
     where: { modo: 'REAL', status: 'EM_ANDAMENTO', OR: [{ atualizadoEm: { lt: limite } }, { atualizadoEm: null }] },
     select: { id: true, assetId: true },
+  });
+}
+
+export type ResultadoCancelamento =
+  | { resultado: 'NAO_ENCONTRADA' }
+  | { resultado: 'JA_CONCLUIDA' }
+  | { resultado: 'JA_FALHOU' }
+  | { resultado: 'JA_CANCELADA' }
+  /** Simulada em curso no banco, mas o tempo ja a concluiu (ninguem leu ainda): quem chega primeiro e a conclusao. */
+  | { resultado: 'VENCIDA' }
+  | { resultado: 'CANCELADA'; statusAnterior: string; canceladoEm: Date };
+
+/**
+ * Cancela a varredura em curso (W09), simulada ou real. A linha e travada (`FOR UPDATE`) e SO
+ * DEPOIS o relogio do banco e lido, numa instrucao propria (DT10: lido antes, um cancelamento que
+ * esperou a trava gravaria um instante velho e cancelaria a varredura que o tempo ja tinha
+ * concluido). Ganha quem grava primeiro: a conclusao na leitura (concluirComAchados) e o worker
+ * real (atualizarProgressoReal, concluirReal, falharReal) so mudam varredura em curso, entao
+ * depois do cancelamento saem com count 0, sem achado, e o worker para. `duracaoMs` vem do ciclo
+ * simulado (cicloVarredura.service.ts), para o repository nao saber dele.
+ */
+export function cancelar(scanId: string, duracaoMs: number): Promise<ResultadoCancelamento> {
+  return prisma.$transaction(async (tx): Promise<ResultadoCancelamento> => {
+    const [linha] = await tx.$queryRaw<Array<{ status: string; modo: string; criadoEm: Date }>>`
+      SELECT "status", "modo", "criadoEm" FROM "Scan" WHERE "id" = ${scanId} FOR UPDATE`;
+    if (!linha) return { resultado: 'NAO_ENCONTRADA' };
+    if (linha.status === 'CONCLUIDA') return { resultado: 'JA_CONCLUIDA' };
+    if (linha.status === 'FALHOU') return { resultado: 'JA_FALHOU' };
+    if (linha.status === 'CANCELADA') return { resultado: 'JA_CANCELADA' };
+    // Relogio lido com a linha ja travada, em UTC (as colunas sao TIMESTAMP sem fuso, em UTC).
+    const [{ agora }] = await tx.$queryRaw<Array<{ agora: Date }>>`SELECT (clock_timestamp() AT TIME ZONE 'UTC') AS "agora"`;
+    // So a simulada conclui pelo tempo; a real conclui quando o worker grava.
+    if (linha.modo === 'SIMULADO' && agora.getTime() - linha.criadoEm.getTime() >= duracaoMs) return { resultado: 'VENCIDA' };
+    await tx.scan.update({ where: { id: scanId }, data: { status: 'CANCELADA', canceladoEm: agora } });
+    return { resultado: 'CANCELADA', statusAnterior: linha.status, canceladoEm: agora };
   });
 }

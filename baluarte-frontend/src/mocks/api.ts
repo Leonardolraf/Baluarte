@@ -721,9 +721,66 @@ function generateScanFindings(scan: ScanReport, at: string): Vulnerability[] {
 }
 
 /** Grava o status que o tempo já determinou (e os achados de quem concluiu). */
+/**
+ * Enfileira uma varredura com as regras do POST /scans (ativo existe e ativo; modo real desligado
+ * no servidor simulado; RN-003). Usada por startScan e repeatScan (W09); a auditoria fica com quem
+ * chamou.
+ */
+function enqueueScan(assetId: string, mode: ScanMode): { asset: Asset; scan: ScanReport } {
+  const asset = state.assets.find((a) => a.id === assetId);
+  if (!asset) throw new HttpError(404, 'ATIVO_NAO_ENCONTRADO', 'Ativo não encontrado');
+  if (asset.status !== 'active')
+    throw new HttpError(422, 'ATIVO_INATIVO', 'Varredura não permitida: ativo está inativo');
+  // W01: o servidor simulado não tem worker nem scanner: o modo real fica desligado, como no
+  // servidor de verdade sem VARREDURA_REAL=1.
+  if (mode === 'real')
+    throw new HttpError(
+      422,
+      'VARREDURA_REAL_DESLIGADA',
+      'Varredura real desligada neste servidor (use a simulada)',
+    );
+  // RN-003: uma varredura por vez no mesmo ativo.
+  advanceScans();
+  if (state.scans.some((s) => s.assetId === asset.id && (s.status === 'queued' || s.status === 'running')))
+    throw new HttpError(
+      409,
+      'VARREDURA_EM_ANDAMENTO',
+      'Já existe uma varredura em andamento para este ativo',
+    );
+  const startedAt = nowIso();
+  const { progress, stage, estimatedCompletionAt } = scanProgressByTime(startedAt, Date.now());
+  const scan: ScanReport = {
+    id: nextId('scan'),
+    assetId: asset.id,
+    assetName: asset.name,
+    assetHost: asset.host,
+    status: 'queued',
+    scanner: 'Baluarte OWASP Engine 1.4',
+    startedAt,
+    finishedAt: null,
+    durationSec: null,
+    findingsCount: 0,
+    findingsBySeverity: emptySeverityMap(),
+    progress,
+    stage,
+    estimatedCompletionAt,
+  };
+  state.scans.unshift(scan);
+  state.runtimeScans.add(scan.id);
+  asset.lastScanAt = scan.startedAt;
+  pushTimeline({
+    kind: 'scan',
+    title: 'Varredura enfileirada',
+    description: `${asset.name} (${asset.host})`,
+  });
+  return { asset, scan };
+}
+
 function advanceScans(now = Date.now()): void {
   for (const scan of state.scans) {
-    if (!state.runtimeScans.has(scan.id) || scan.status === 'completed') continue;
+    // Concluída e cancelada (W09) não mudam mais.
+    if (!state.runtimeScans.has(scan.id) || scan.status === 'completed' || scan.status === 'cancelled')
+      continue;
     const { status, progress, stage, estimatedCompletionAt } = scanProgressByTime(scan.startedAt, now);
     scan.progress = progress;
     scan.stage = stage;
@@ -1505,53 +1562,71 @@ export const mockApi: BaluarteApi = {
     await delay();
     const user = requireUser();
     requireRole(user, ['admin', 'analyst']);
-    const asset = state.assets.find((a) => a.id === assetId);
-    if (!asset) throw new HttpError(404, 'ATIVO_NAO_ENCONTRADO', 'Ativo não encontrado');
-    if (asset.status !== 'active')
-      throw new HttpError(422, 'ATIVO_INATIVO', 'Varredura não permitida: ativo está inativo');
-    // W01: o servidor simulado não tem worker nem scanner: o modo real fica desligado, como no
-    // servidor de verdade sem VARREDURA_REAL=1.
-    if (mode === 'real')
-      throw new HttpError(
-        422,
-        'VARREDURA_REAL_DESLIGADA',
-        'Varredura real desligada neste servidor (use a simulada)',
-      );
-    // RN-003: uma varredura por vez no mesmo ativo.
+    const { asset, scan } = enqueueScan(assetId, mode);
+    pushAudit(user, 'INICIAR_VARREDURA', `${scan.id} no ativo ${asset.id} (${asset.host})`);
+    return clone(scan);
+  },
+
+  // W09: espelha POST /scans/:id/cancelar (trava + relógio do servidor viram "avança antes de decidir").
+  async cancelScan(id: string): Promise<ScanReport> {
+    await delay();
+    const user = requireUser();
+    requireRole(user, ['admin', 'analyst']);
     advanceScans();
-    if (state.scans.some((s) => s.assetId === asset.id && (s.status === 'queued' || s.status === 'running')))
+    const scan = state.scans.find((s) => s.id === id);
+    if (!scan) throw new HttpError(404, 'VARREDURA_NAO_ENCONTRADA', 'Varredura não encontrada');
+    if (scan.status === 'cancelled')
+      throw new HttpError(409, 'VARREDURA_JA_CANCELADA', 'A varredura já foi cancelada');
+    if (scan.status === 'failed')
+      throw new HttpError(
+        409,
+        'VARREDURA_JA_FALHOU',
+        'A varredura já terminou com falha e não pode mais ser cancelada',
+      );
+    if (scan.status !== 'queued' && scan.status !== 'running')
+      throw new HttpError(
+        409,
+        'VARREDURA_JA_CONCLUIDA',
+        'A varredura já foi concluída e não pode mais ser cancelada',
+      );
+    const previous = scan.status === 'queued' ? 'EM_FILA' : 'EM_ANDAMENTO';
+    scan.status = 'cancelled';
+    scan.cancelledAt = nowIso();
+    scan.stage = 'Cancelada';
+    scan.estimatedCompletionAt = null;
+    pushAudit(
+      user,
+      'CANCELAR_VARREDURA',
+      `${scan.id} no ativo ${scan.assetId} (${scan.assetHost}); estava ${previous}`,
+    );
+    pushTimeline({
+      kind: 'scan',
+      title: 'Varredura cancelada',
+      description: `${scan.assetName} (${scan.assetHost})`,
+    });
+    return clone(scan);
+  },
+
+  // W09: espelha POST /scans/:id/repetir (mesmas regras do POST /scans, no mesmo modo da origem).
+  async repeatScan(id: string): Promise<ScanReport> {
+    await delay();
+    const user = requireUser();
+    requireRole(user, ['admin', 'analyst']);
+    advanceScans();
+    const origin = state.scans.find((s) => s.id === id);
+    if (!origin) throw new HttpError(404, 'VARREDURA_NAO_ENCONTRADA', 'Varredura não encontrada');
+    if (origin.status === 'queued' || origin.status === 'running')
       throw new HttpError(
         409,
         'VARREDURA_EM_ANDAMENTO',
         'Já existe uma varredura em andamento para este ativo',
       );
-    const startedAt = nowIso();
-    const { progress, stage, estimatedCompletionAt } = scanProgressByTime(startedAt, Date.now());
-    const scan: ScanReport = {
-      id: nextId('scan'),
-      assetId: asset.id,
-      assetName: asset.name,
-      assetHost: asset.host,
-      status: 'queued',
-      scanner: 'Baluarte OWASP Engine 1.4',
-      startedAt,
-      finishedAt: null,
-      durationSec: null,
-      findingsCount: 0,
-      findingsBySeverity: emptySeverityMap(),
-      progress,
-      stage,
-      estimatedCompletionAt,
-    };
-    state.scans.unshift(scan);
-    state.runtimeScans.add(scan.id);
-    asset.lastScanAt = scan.startedAt;
-    pushAudit(user, 'INICIAR_VARREDURA', `${scan.id} no ativo ${asset.id} (${asset.host})`);
-    pushTimeline({
-      kind: 'scan',
-      title: 'Varredura enfileirada',
-      description: `${asset.name} (${asset.host})`,
-    });
+    const { asset, scan } = enqueueScan(origin.assetId, origin.mode ?? 'simulated');
+    pushAudit(
+      user,
+      'REPETIR_VARREDURA',
+      `${scan.id} no ativo ${asset.id} (${asset.host}); repete ${origin.id}`,
+    );
     return clone(scan);
   },
 

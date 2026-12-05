@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {
   DURACAO_VARREDURA_MS,
   ETAPA_CONCLUIDA,
+  ETAPA_CANCELADA,
   ETAPA_FILA,
   ETAPAS_ANDAMENTO,
   TEMPO_EM_FILA_MS,
@@ -120,6 +121,28 @@ describe('progressoDaVarredura: coerente com o status gravado', () => {
     const cedo = progressoDaVarredura({ status: 'EM_ANDAMENTO', criadoEm: criado, concluidoEm: null }, depois(1_000));
     assert.equal(cedo.progresso, 1);
     assert.equal(cedo.etapa, ETAPAS_ANDAMENTO[0]);
+  });
+
+  it('cancelada (W09): parada onde estava no cancelamento, etapa "Cancelada", nunca 100%', () => {
+    const naFila = progressoDaVarredura(
+      { status: 'CANCELADA', criadoEm: criado, concluidoEm: null, canceladoEm: depois(2_000) },
+      depois(DURACAO_VARREDURA_MS * 10),
+    );
+    assert.deepEqual(naFila, { progresso: 0, etapa: ETAPA_CANCELADA, estimativaConclusao: depois(2_000).toISOString() });
+    const noMeio = progressoDaVarredura(
+      { status: 'CANCELADA', criadoEm: criado, concluidoEm: null, canceladoEm: depois(TEMPO_EM_FILA_MS + ANDAMENTO_MS / 4) },
+      depois(DURACAO_VARREDURA_MS * 10),
+    );
+    assert.equal(noMeio.progresso, 25, 'o tempo depois do cancelamento não conta');
+    assert.equal(noMeio.etapa, ETAPA_CANCELADA);
+    const real = progressoDaVarredura(
+      { status: 'CANCELADA', criadoEm: criado, concluidoEm: null, canceladoEm: depois(1_000), modo: 'REAL', progresso: 42, etapa: 'Nuclei' },
+      depois(DURACAO_VARREDURA_MS * 10),
+    );
+    assert.deepEqual(real, { progresso: 42, etapa: ETAPA_CANCELADA, estimativaConclusao: depois(1_000).toISOString() }, 'real: o último progresso gravado');
+    const semInstante = progressoDaVarredura({ status: 'CANCELADA', criadoEm: criado, concluidoEm: null }, depois(1_000));
+    assert.equal(semInstante.progresso, 0);
+    assert.equal(semInstante.estimativaConclusao, depois(1_000).toISOString());
   });
 
   it('acompanha o tempo dentro do andamento', () => {

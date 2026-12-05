@@ -115,6 +115,10 @@ export interface BaluarteApi {
   startScan(assetId: string, mode?: ScanMode): Promise<ScanReport>;
   /** W01: o modo real está ligado? Para quais hosts? */
   getScanConfig(): Promise<ScanConfig>;
+  /** W09: cancela a varredura em fila ou em andamento; devolve a varredura já cancelada. */
+  cancelScan(id: string): Promise<ScanReport>;
+  /** W09: nova varredura no mesmo ativo e modo de uma encerrada; devolve a nova (em fila). */
+  repeatScan(id: string): Promise<ScanReport>;
 
   // Vulnerabilidades
   /** Uma página da lista, filtrada e ordenada no servidor; `summary` cobre o filtro inteiro. */

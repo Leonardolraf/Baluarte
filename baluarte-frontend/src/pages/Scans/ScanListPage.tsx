@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom';
 import type { Asset, ScanConfig, ScanReport } from '@/types';
 import { api } from '@/services/api';
 import { useAsync } from '@/hooks/useAsync';
-import { errorMessage } from '@/lib/errors';
-import { isScanInProgress, SCAN_STATUS_CLASS, SCAN_STATUS_LABEL } from '@/lib/severity';
+import { errorMessage, isHttpError } from '@/lib/errors';
+import { isScanInProgress, isScanRepeatable, SCAN_STATUS_CLASS, SCAN_STATUS_LABEL } from '@/lib/severity';
 import { formatDateTime, formatNumber, formatRelative, formatTimeLeft } from '@/lib/format';
 import {
   Button,
@@ -25,7 +25,7 @@ import {
   THead,
   Tr,
 } from '@/components';
-import { ActivityIcon, BugIcon, PlayIcon, RefreshIcon } from '@/components/icons';
+import { ActivityIcon, BugIcon, PlayIcon, RefreshIcon, XCircleIcon } from '@/components/icons';
 
 /** Intervalo da consulta automática enquanto houver varredura em fila ou em andamento. */
 export const SCAN_POLL_MS = 3_000;
@@ -97,7 +97,19 @@ function duration(scan: ScanReport): string {
     : `${Math.floor(scan.durationSec / 60)} min ${scan.durationSec % 60} s`;
 }
 
-function ScanRows({ items }: { items: ScanReport[] }) {
+/** O que a linha está fazendo agora (W09): só uma ação por vez na tela. */
+type RowAction = { id: string; kind: 'cancel' | 'repeat' };
+
+interface ScanRowsProps {
+  items: ScanReport[];
+  /** Ativos que não podem receber varredura agora (em curso ou inativos), com o motivo. */
+  blockedAssets: Map<string, string>;
+  pending: RowAction | null;
+  onCancel: (scan: ScanReport) => void;
+  onRepeat: (scan: ScanReport) => void;
+}
+
+function ScanRows({ items, blockedAssets, pending, onCancel, onRepeat }: ScanRowsProps) {
   return (
     <TBody>
       {items.map((scan) => (
@@ -137,6 +149,34 @@ function ScanRows({ items }: { items: ScanReport[] }) {
               <span className="tabular-nums">{formatNumber(scan.findingsCount)}</span>
             )}
           </Td>
+          <Td align="right">
+            {isScanInProgress(scan.status) ? (
+              <Button
+                size="sm"
+                variant="outline"
+                leftIcon={<XCircleIcon size={14} />}
+                loading={pending?.id === scan.id && pending.kind === 'cancel'}
+                disabled={pending !== null}
+                aria-label={`Cancelar a varredura de ${scan.assetName}`}
+                onClick={() => onCancel(scan)}
+              >
+                Cancelar
+              </Button>
+            ) : isScanRepeatable(scan.status) ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                leftIcon={<RefreshIcon size={14} />}
+                loading={pending?.id === scan.id && pending.kind === 'repeat'}
+                disabled={pending !== null || blockedAssets.has(scan.assetId)}
+                title={blockedAssets.get(scan.assetId)}
+                aria-label={`Repetir a varredura de ${scan.assetName}`}
+                onClick={() => onRepeat(scan)}
+              >
+                Repetir
+              </Button>
+            ) : null}
+          </Td>
         </Tr>
       ))}
     </TBody>
@@ -145,7 +185,8 @@ function ScanRows({ items }: { items: ScanReport[] }) {
 
 /**
  * Varreduras OWASP (simuladas no servidor, ou reais com ZAP + Nuclei nos alvos autorizados, W01): iniciar uma varredura por ativo e acompanhar
- * o status (Em fila → Em andamento → Concluída) e o progresso (B26). Enquanto houver
+ * o status (Em fila → Em andamento → Concluída) e o progresso (B26). A varredura em curso pode
+ * ser cancelada e a encerrada (concluída ou cancelada) pode ser repetida no mesmo ativo (W09). Enquanto houver
  * varredura em curso, cada uma delas é consultada de novo (`GET /scans/:id`) a cada
  * {@link SCAN_POLL_MS} ms, sem piscar a tela; ao concluir, um aviso leva aos achados.
  */
@@ -164,11 +205,21 @@ export default function ScanListPage() {
 
   const [completed, setCompleted] = useState<ScanReport[]>([]);
 
+  // W09: cancelar/repetir. Uma ação por vez; o resultado fica num aviso acima da tabela.
+  const [pending, setPending] = useState<RowAction | null>(null);
+  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
   const scans = data ?? [];
   const running = scans.filter((scan) => isScanInProgress(scan.status));
   const inProgress = running.length > 0;
   const busyAssets = new Set(running.map((s) => s.assetId));
   const activeAssets = (assetsState.data ?? []).filter((asset) => asset.status === 'active');
+  // Repetir só faz sentido se o ativo pode receber varredura agora; o servidor confere de novo.
+  const blockedAssets = new Map<string, string>();
+  for (const asset of assetsState.data ?? [])
+    if (asset.status !== 'active') blockedAssets.set(asset.id, 'Ativo inativo: não recebe varredura');
+  for (const id of busyAssets) blockedAssets.set(id, 'Já existe uma varredura em andamento para este ativo');
   const selectedAsset = activeAssets.find((asset) => asset.id === assetId);
   const realAllowed =
     !!realConfig && !!selectedAsset && realConfig.authorizedHosts.includes(selectedAsset.host.toLowerCase());
@@ -207,6 +258,58 @@ export default function ScanListPage() {
     }, SCAN_POLL_MS);
     return () => window.clearInterval(timer);
   }, [runningKey, setData]);
+
+  /** Recusa do servidor por conflito (409: o estado mudou enquanto a tela estava aberta): lê a lista de novo. */
+  async function refreshAfterConflict(err: unknown) {
+    if (!isHttpError(err) || err.status !== 409) return;
+    try {
+      setData(await api.listScans());
+    } catch {
+      // A mensagem do erro original já está na tela; o botão Atualizar tenta de novo.
+    }
+  }
+
+  async function onCancel(scan: ScanReport) {
+    if (
+      !window.confirm(
+        `Cancelar a varredura de ${scan.assetName} (${scan.assetHost})? Nenhum achado será gerado.`,
+      )
+    )
+      return;
+    setPending({ id: scan.id, kind: 'cancel' });
+    setActionNotice(null);
+    setActionError(null);
+    try {
+      const cancelled = await api.cancelScan(scan.id);
+      setData(
+        (previous) => previous?.map((item) => (item.id === cancelled.id ? cancelled : item)) ?? previous,
+      );
+      setActionNotice(
+        `Varredura de ${scan.assetName} cancelada. O ativo já pode receber uma nova varredura.`,
+      );
+    } catch (err) {
+      setActionError(errorMessage(err, 'Não foi possível cancelar a varredura.'));
+      await refreshAfterConflict(err);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function onRepeat(scan: ScanReport) {
+    setPending({ id: scan.id, kind: 'repeat' });
+    setActionNotice(null);
+    setActionError(null);
+    try {
+      await api.repeatScan(scan.id);
+      setData(await api.listScans());
+      setActionNotice(`Nova varredura de ${scan.assetName} enfileirada.`);
+    } catch (err) {
+      setActionError(errorMessage(err, 'Não foi possível repetir a varredura.'));
+      await refreshAfterConflict(err);
+    } finally {
+      setPending(null);
+    }
+  }
 
   async function onStart(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -252,7 +355,7 @@ export default function ScanListPage() {
       <form noValidate onSubmit={(event) => void onStart(event)} aria-busy={starting || undefined}>
         <Card
           title="Nova varredura"
-          subtitle="Um ativo só recebe uma nova varredura quando a anterior terminar."
+          subtitle="Um ativo só recebe uma nova varredura quando a anterior terminar ou for cancelada."
         >
           <div className="space-y-4">
             <FormErrorBanner message={startError} />
@@ -316,6 +419,14 @@ export default function ScanListPage() {
               ? 'Atualizando automaticamente enquanto houver varredura em andamento. A varredura continua mesmo se você sair desta tela.'
               : ''}
           </p>
+          {actionError ? <FormErrorBanner message={actionError} className="mx-5 mt-3" /> : null}
+          <p
+            role="status"
+            className="px-5 text-sm text-ink empty:hidden dark:text-white"
+            data-testid="scan-action-notice"
+          >
+            {actionNotice ?? ''}
+          </p>
           <div role="status" className="px-5" data-testid="scan-completed-notices">
             {completed.length > 0 ? (
               <ul className="mt-3 space-y-2">
@@ -359,9 +470,16 @@ export default function ScanListPage() {
                   <Th>Iniciada</Th>
                   <Th>Duração</Th>
                   <Th align="right">Achados</Th>
+                  <Th align="right">Ações</Th>
                 </tr>
               </THead>
-              <ScanRows items={scans} />
+              <ScanRows
+                items={scans}
+                blockedAssets={blockedAssets}
+                pending={pending}
+                onCancel={(scan) => void onCancel(scan)}
+                onRepeat={(scan) => void onRepeat(scan)}
+              />
             </Table>
           </div>
         </Card>

@@ -138,6 +138,8 @@ export interface BackendScan {
   status: string;
   criadoEm: string;
   concluidoEm?: string | null;
+  /** W09: instante do cancelamento (só na cancelada). */
+  canceladoEm?: string | null;
   asset?: { nome: string; host: string };
   _count?: { findings?: number };
   /** B26: só nas leituras (GET /scans e /scans/:id); a resposta do POST /scans não traz. */
@@ -519,6 +521,7 @@ const SCAN_STATUS_FROM_LABEL: Record<string, ScanStatus> = {
   em_fila: 'queued',
   em_andamento: 'running',
   concluida: 'completed',
+  cancelada: 'cancelled',
   falhou: 'failed',
 };
 
@@ -629,6 +632,7 @@ const SCAN_STAGE_FALLBACK: Record<ScanStatus, string> = {
   queued: 'Na fila',
   running: 'Em andamento',
   completed: 'Concluída',
+  cancelled: 'Cancelada',
   failed: 'Falhou',
 };
 
@@ -653,12 +657,15 @@ export function toScan(raw: BackendScan): ScanReport {
     error: raw.erro ?? null,
     startedAt: raw.criadoEm,
     finishedAt: raw.concluidoEm ?? null,
+    cancelledAt: raw.canceladoEm ?? null,
     durationSec: finished ? Math.max(0, Math.round((finished - started) / 1000)) : null,
     findingsCount: raw._count?.findings ?? 0,
     findingsBySeverity: emptySeverityMap(),
     progress,
     stage: raw.etapa || SCAN_STAGE_FALLBACK[status],
-    estimatedCompletionAt: raw.estimativaConclusao ?? raw.concluidoEm ?? null,
+    // Cancelada (W09) não tem conclusão: o servidor manda ali o instante em que parou.
+    estimatedCompletionAt:
+      status === 'cancelled' ? null : (raw.estimativaConclusao ?? raw.concluidoEm ?? null),
   };
 }
 
