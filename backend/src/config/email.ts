@@ -33,8 +33,17 @@ export interface OpcoesEnvio {
 
 type Transporte = 'memoria' | 'sendgrid' | 'brevo' | 'smtp' | 'console' | 'nenhum';
 
-/** E-mails "enviados" pelo transporte em memoria (so em NODE_ENV=test), com a marca de transacional. */
-export const caixaDeSaida: (Email & { transacional: boolean })[] = [];
+/** E-mails "enviados" pelo transporte em memoria (so em NODE_ENV=test). */
+export const caixaDeSaida: Email[] = [];
+
+// A marca de transacional fica fora do objeto do e-mail (que segue so com para/assunto/texto,
+// conferido pelo teste de XSS): os testes perguntam com `foiTransacional(email)`.
+const transacionaisNaCaixa = new WeakSet<Email>();
+
+/** Se um e-mail da `caixaDeSaida` foi enviado como transacional (so em NODE_ENV=test). */
+export function foiTransacional(email: Email): boolean {
+  return transacionaisNaCaixa.has(email);
+}
 
 function transporte(transacional: boolean): Transporte {
   if (process.env.NODE_ENV === 'test') return 'memoria';
@@ -135,7 +144,9 @@ export async function enviarEmail(email: Email, opcoes: OpcoesEnvio = {}): Promi
   const remetente = process.env.EMAIL_REMETENTE ?? REMETENTE_PADRAO;
   try {
     if (modo === 'memoria') {
-      caixaDeSaida.push({ ...email, transacional });
+      const copia = { ...email };
+      if (transacional) transacionaisNaCaixa.add(copia);
+      caixaDeSaida.push(copia);
       return true;
     }
     if (modo === 'console') {
