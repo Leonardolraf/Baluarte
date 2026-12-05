@@ -130,15 +130,21 @@ test.describe('Análise de arquivos (API real)', () => {
 
       const rows = page.getByTestId('file-history-row');
       const filtro = page.getByLabel('Resultado');
+      // Cada envio recarrega o histórico sem filtro; essa resposta pode chegar depois de o filtro
+      // mudar. Só a consulta com `resultado` é a do filtro.
 
-      let consulta = page.waitForResponse((r) => r.url().includes('/api/arquivos/analises?'));
+      let consulta = page.waitForResponse(
+        (r) => r.url().includes('/api/arquivos/analises?') && new URL(r.url()).searchParams.has('resultado'),
+      );
       await filtro.selectOption('threat');
       expect(new URL((await consulta).url()).searchParams.get('resultado')).toBe('AMEACA');
       await expect(rows.filter({ hasText: ameaca })).toHaveCount(1);
       await expect(rows.filter({ hasText: limpo.name })).toHaveCount(0);
       await expect(rows.and(page.locator('[data-result="clean"]'))).toHaveCount(0);
 
-      consulta = page.waitForResponse((r) => r.url().includes('/api/arquivos/analises?'));
+      consulta = page.waitForResponse(
+        (r) => r.url().includes('/api/arquivos/analises?') && new URL(r.url()).searchParams.has('resultado'),
+      );
       await filtro.selectOption('clean');
       expect(new URL((await consulta).url()).searchParams.get('resultado')).toBe('LIMPO');
       await expect(rows.filter({ hasText: limpo.name })).toHaveCount(1);

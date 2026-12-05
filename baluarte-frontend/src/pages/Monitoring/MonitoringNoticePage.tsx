@@ -262,7 +262,13 @@ export default function MonitoringNoticePage() {
   const navigate = useNavigate();
   const location = useLocation();
   // Veio pelo gate do servidor (403 CIENCIA_AVISO_PENDENTE): o AppLayout guardou a origem.
-  const origem = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? null;
+  // A volta leva a query junto: `/files?link=<token>` (anexo suspeito de campanha, B23) sem o
+  // `?link=` perde a campanha que a pessoa veio reportar.
+  const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)
+    ?.from;
+  const origem = from?.pathname
+    ? { pathname: from.pathname, search: from.search ?? '', hash: from.hash ?? '' }
+    : null;
 
   const acknowledge = async () => {
     if (!notice) return;

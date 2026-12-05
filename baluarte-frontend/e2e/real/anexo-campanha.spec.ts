@@ -74,6 +74,12 @@ test.describe('Anexo suspeito de campanha (API real, B23)', () => {
     await page.locator('#senha').fill(SENHA_CONTA);
     await page.locator('#btnEntrar').click();
 
+    // Conta nova, sem ciência do aviso de monitoramento: o gate leva ao aviso primeiro e, depois
+    // da ciência, devolve à análise com o `?link=` intacto (senão a campanha se perde).
+    await expect(page).toHaveURL(/\/monitoring$/);
+    await expect(page.getByTestId('monitoring-ack-required')).toBeVisible();
+    await page.getByRole('button', { name: 'Li e estou ciente' }).click();
+
     // A campanha do link vem pré-selecionada e o token sai da barra de endereço.
     const seletor = page.getByTestId('file-campaign');
     await expect(seletor.locator('option:checked')).toContainText(nome);
