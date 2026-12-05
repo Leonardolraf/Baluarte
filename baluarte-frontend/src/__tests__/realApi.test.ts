@@ -557,6 +557,59 @@ describe('realApi — dashboard, ativos e varreduras', () => {
     });
   });
 
+  it('cancela e repete uma varredura (W09)', async () => {
+    on(
+      'POST /scans/s-9/cancelar',
+      ok({
+        id: 's-9',
+        assetId: 'a-1',
+        status: 'CANCELADA',
+        criadoEm: '2026-10-07T12:00:00.000Z',
+        concluidoEm: null,
+        canceladoEm: '2026-10-07T12:00:08.000Z',
+        asset: { nome: 'Portal', host: '10.0.0.5' },
+        _count: { findings: 0 },
+        progresso: 20,
+        etapa: 'Cancelada',
+        estimativaConclusao: '2026-10-07T12:00:08.000Z',
+      }),
+    );
+    const cancelled = await realApi.cancelScan('s-9');
+    expect(calls.at(-1)?.method).toBe('post');
+    expect(cancelled).toMatchObject({
+      id: 's-9',
+      status: 'cancelled',
+      cancelledAt: '2026-10-07T12:00:08.000Z',
+      finishedAt: null,
+      durationSec: null,
+      stage: 'Cancelada',
+      progress: 20,
+      // Cancelada não tem conclusão prevista, mesmo que o servidor mande o instante em que parou.
+      estimatedCompletionAt: null,
+    });
+
+    on(
+      'POST /scans/s-9/repetir',
+      ok({
+        scanId: 's-10',
+        ativoId: 'a-1',
+        statusVarredura: 'EM_FILA',
+        criadoEm: '2026-10-07T12:01:00.000Z',
+        repeteVarreduraId: 's-9',
+      }),
+    );
+    const repeated = await realApi.repeatScan('s-9');
+    expect(repeated).toMatchObject({ id: 's-10', assetId: 'a-1', status: 'queued', stage: 'Na fila' });
+
+    on(
+      'POST /scans/s-1/cancelar',
+      fail(409, 'VARREDURA_JA_CONCLUIDA', 'A varredura já foi concluída e não pode mais ser cancelada'),
+    );
+    const err = await rejection(realApi.cancelScan('s-1'));
+    expect(err.status).toBe(409);
+    expect(err.code).toBe('VARREDURA_JA_CONCLUIDA');
+  });
+
   it('consulta uma varredura só, com o progresso (B26)', async () => {
     on(
       'GET /scans/s-9',

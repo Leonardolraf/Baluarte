@@ -2,6 +2,32 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — Cancelar e repetir varredura web (W09)
+
+- **API:** `POST /scans/:id/cancelar` e `POST /scans/:id/repetir` (Administrador e Analista).
+  Cancelar vale para varredura em fila ou em andamento, simulada ou real (W01): status novo
+  `CANCELADA`, nenhum achado, ativo liberado para nova varredura, auditoria `CANCELAR_VARREDURA`
+  com o status anterior. Repetir vale para concluída, falha ou cancelada e cria a nova no mesmo
+  ativo e no mesmo modo, com as regras do `POST /scans` (RN-003, ativo inativo e, na real, modo
+  ligado e allowlist), auditoria `REPETIR_VARREDURA`. O contrato do `POST /scans` não muda.
+- **Corrida com a conclusão:** `varredura.repository.ts#cancelar` trava a linha (`FOR UPDATE`) e
+  lê `clock_timestamp()` só depois da trava (DT10). A simulada que o tempo já concluiu, mesmo sem
+  leitura, não é cancelada: a conclusão é gravada e a resposta é `409 VARREDURA_JA_CONCLUIDA`. A
+  conclusão na leitura e o worker real só mudam varredura em curso, então a cancelada antes sai
+  sem achado e o worker para sem registrar falha. "Em curso" passa a ser uma lista só
+  (`STATUS_VARREDURA_EM_CURSO`), no lugar de `status <> 'CONCLUIDA'` e da lista de terminados.
+- **Banco:** migration `20261205180000_varredura_cancelada`, só aditiva (CHECK de status com
+  `FALHOU` e `CANCELADA`, coluna `canceladoEm`, CHECK `Scan_cancelamento_check`).
+- **Tela `/scans`:** coluna Ações com Cancelar (confirmação) e Repetir, avisos e erros na tela; o
+  mock espelha as duas rotas.
+- **Testes:** `tests/varredura-cancelar.test.ts` (16, com concorrência: trava, relógio depois da
+  trava, cancelamentos e repetições simultâneos e rajada na fronteira da conclusão), 3 casos do
+  modo real em `varredura-real.test.ts` (na fila, no meio do Nuclei com o worker, falha e
+  repetição), CHECK em `banco.test.ts`, progresso da cancelada na unidade; Vitest da tela, do mock
+  e do adaptador; Playwright mock `e2e/scans-cancelar.spec.ts` (2). Rodados em 05/12/2026 no
+  Postgres local sobre a main com o W04 (b285605), as mesmas suítes do CI: backend inteiro
+  (1.424 testes), lint, Vitest (853), build e Playwright mock (72), todos passando.
+
 ## 2026-12-05 — Alertas automáticos por e-mail (W04, US-013)
 
 Existia só a preferência "Alertas por e-mail", sem nenhum envio. Agora o Administrador e o Analista

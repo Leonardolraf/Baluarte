@@ -298,7 +298,8 @@ export interface VulnerabilityReportFile {
 
 // ---- Varreduras -------------------------------------------------------------
 
-export type ScanStatus = 'queued' | 'running' | 'completed' | 'failed';
+/** `cancelled` (W09): cancelada pelo usuário em fila ou em andamento; não tem achados. */
+export type ScanStatus = 'queued' | 'running' | 'completed' | 'cancelled' | 'failed';
 
 export interface ScanReport {
   id: string;
@@ -309,6 +310,8 @@ export interface ScanReport {
   scanner: string;
   startedAt: string;
   finishedAt?: string | null;
+  /** Quando foi cancelada (W09); null nos outros status. */
+  cancelledAt?: string | null;
   durationSec?: number | null;
   findingsCount: number;
   findingsBySeverity: Record<Severity, number>;

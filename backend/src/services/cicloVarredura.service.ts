@@ -39,6 +39,7 @@ export function statusPorTempo(criadoEm: Date, agora: Date = new Date()): Status
 
 export const ETAPA_FILA = 'Na fila';
 export const ETAPA_CONCLUIDA = 'Concluída';
+export const ETAPA_CANCELADA = 'Cancelada';
 /** Etapas do andamento, em ordem; cada uma ocupa a mesma fatia do tempo de andamento. */
 export const ETAPAS_ANDAMENTO = ['Mapeando superfície', 'Testando injeção', 'Testando autenticação', 'Gerando relatório'] as const;
 
@@ -71,11 +72,33 @@ export function progressoPorTempo(criadoEm: Date, agora: Date = new Date()): Pro
  * Progresso coerente com o status GRAVADO (que avancarVarreduras ja alinhou ao tempo):
  * concluida e sempre 100 (inclusive a do seed:demo, que nasce concluida) e o andamento nunca
  * chega a 100 antes de o status mudar no banco. Assim status e progresso nunca se contradizem.
+ * A cancelada (W09) fica parada onde estava no cancelamento (nunca 100): na simulada, o progresso
+ * do tempo decorrido ate `canceladoEm`; na real, o ultimo que o worker gravou. Etapa "Cancelada" e,
+ * no lugar da estimativa, o instante em que parou.
  */
 export function progressoDaVarredura(
-  scan: { status: string; criadoEm: Date; concluidoEm: Date | null; modo?: string; progresso?: number | null; etapa?: string | null },
+  scan: {
+    status: string;
+    criadoEm: Date;
+    concluidoEm: Date | null;
+    canceladoEm?: Date | null;
+    modo?: string;
+    progresso?: number | null;
+    etapa?: string | null;
+  },
   agora: Date = new Date(),
 ): ProgressoVarredura {
+  if (scan.status === 'CANCELADA') {
+    const parou = scan.canceladoEm ?? agora;
+    const decorrido = parou.getTime() - scan.criadoEm.getTime();
+    const progresso =
+      scan.modo === 'REAL'
+        ? Math.min(99, Math.max(0, scan.progresso ?? 0))
+        : decorrido < TEMPO_EM_FILA_MS
+          ? 0
+          : noAndamento(decorrido).progresso;
+    return { progresso, etapa: ETAPA_CANCELADA, estimativaConclusao: parou.toISOString() };
+  }
   // W01: na real o progresso e a etapa sao os que o worker gravou (nada derivado do tempo).
   if (scan.modo === 'REAL') {
     const concluida = scan.status === 'CONCLUIDA';

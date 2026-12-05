@@ -10,7 +10,7 @@ prepararBanco(import.meta.url);
 
 const { prisma } = await import('../src/config/db.js');
 const { dadosAchado } = await import('../src/models/catalogoAchado.model.js');
-const { PERFIS_BANCO, STATUS_USUARIO, TIPOS_ATIVO, STATUS_FINDING, TEMPLATES } = await import('../src/models/dominio.model.js');
+const { PERFIS_BANCO, STATUS_USUARIO, TIPOS_ATIVO, STATUS_FINDING, STATUS_VARREDURA, TEMPLATES } = await import('../src/models/dominio.model.js');
 
 after(() => prisma.$disconnect());
 
@@ -37,6 +37,29 @@ describe('CHECK: valores fixos garantidos pelo banco', () => {
     const scan = await prisma.scan.create({ data: { assetId: asset.id } });
     for (const status of STATUS_FINDING) await prisma.finding.create({ data: { ...dadosAchado('injecao-sql'), scanId: scan.id, status } });
     assert.equal(await prisma.finding.count({ where: { scanId: scan.id } }), STATUS_FINDING.length);
+  });
+
+  it('varredura (W09): aceita todo status de STATUS_VARREDURA e só a cancelada tem canceladoEm', async () => {
+    const asset = await prisma.asset.create({ data: { nome: 'A', host: `h${++seq}.empresa.com`, tipo: 'Servidor' } });
+    const agora = new Date();
+    for (const status of STATUS_VARREDURA)
+      await prisma.scan.create({
+        data: {
+          assetId: asset.id,
+          status,
+          ...(status === 'CANCELADA' ? { canceladoEm: agora } : {}),
+          // FALHOU so existe no modo real (W01, Scan_falhou_real_check).
+          ...(status === 'FALHOU' ? { modo: 'REAL' } : {}),
+        },
+      });
+    assert.equal(await prisma.scan.count({ where: { assetId: asset.id } }), STATUS_VARREDURA.length);
+    await recusada(prisma.scan.create({ data: { assetId: asset.id, status: 'CANCELADA' } }), 'cancelada sem canceladoEm');
+    await recusada(
+      prisma.scan.create({ data: { assetId: asset.id, status: 'CANCELADA', canceladoEm: agora, concluidoEm: agora } }),
+      'cancelada com concluidoEm',
+    );
+    await recusada(prisma.scan.create({ data: { assetId: asset.id, status: 'CONCLUIDA', canceladoEm: agora } }), 'concluída com canceladoEm');
+    await recusada(prisma.scan.create({ data: { assetId: asset.id, status: 'EM_FILA', canceladoEm: agora } }), 'em fila com canceladoEm');
   });
 
   it('recusa valor fora da lista em cada coluna fixa', async () => {

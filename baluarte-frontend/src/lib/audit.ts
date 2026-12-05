@@ -20,6 +20,8 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   EXCLUIR_DEPARTAMENTO: 'Departamento excluído',
   CRIAR_ATIVO: 'Ativo cadastrado',
   INICIAR_VARREDURA: 'Varredura iniciada',
+  CANCELAR_VARREDURA: 'Varredura cancelada',
+  REPETIR_VARREDURA: 'Varredura repetida',
   ALTERAR_STATUS_VULNERABILIDADE: 'Status de vulnerabilidade alterado',
   EXPORTAR_RELATORIO_VULNERABILIDADES: 'Relatório de vulnerabilidades exportado',
   CRIAR_ALERTA: 'Alerta criado',

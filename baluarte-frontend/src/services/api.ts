@@ -605,6 +605,29 @@ export const realApi: BaluarteApi = {
     return toScanConfig(await request<BackendScanConfig>({ method: 'GET', url: '/scans/configuracao' }));
   },
 
+  async cancelScan(id: string): Promise<ScanReport> {
+    const raw = await request<BackendScan>({
+      method: 'POST',
+      url: `/scans/${encodeURIComponent(id)}/cancelar`,
+    });
+    return toScan(raw);
+  },
+
+  async repeatScan(id: string): Promise<ScanReport> {
+    const raw = await request<{ scanId: string; ativoId: string; statusVarredura: string; criadoEm: string }>(
+      {
+        method: 'POST',
+        url: `/scans/${encodeURIComponent(id)}/repetir`,
+      },
+    );
+    return toScan({
+      id: raw.scanId,
+      assetId: raw.ativoId,
+      status: raw.statusVarredura,
+      criadoEm: raw.criadoEm,
+    });
+  },
+
   // Filtro, ordenação e paginação no servidor (B25): chega uma página, e o `resumo` (total,
   // ativos, contagens por severidade e status) descreve o filtro inteiro.
   async listVulnerabilities(

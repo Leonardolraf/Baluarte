@@ -157,7 +157,8 @@ function reporter(id: string, ferramentas: Ferramenta[]): Progresso {
     ultima = agora;
     ultimaFase = fase;
     const ok = await repo.atualizarProgressoReal(id, progressoDaFase(fase, percentual, ferramentas), ETAPA_REAL[fase], new Date(agora));
-    if (!ok) throw new VarreduraInterrompida('A varredura deixou de estar em andamento (dada como abandonada); nada foi registrado.');
+    if (!ok)
+      throw new VarreduraInterrompida('A varredura deixou de estar em andamento (cancelada ou dada como abandonada); nada foi registrado.');
   };
 }
 

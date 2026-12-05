@@ -119,6 +119,16 @@ export const SEVERIDADES = ['Crítico', 'Alto', 'Médio', 'Baixo'];
 export const STATUS_FINDING = ['Aberta', 'Em revisão', 'Em remediação', 'Resolvida', 'Risco aceito'];
 /** Status de achado que NAO contam como risco em aberto no dashboard. */
 export const STATUS_FINDING_ENCERRADO = ['Resolvida', 'Risco aceito'];
+/**
+ * Status da varredura web (espelha a CHECK Scan_status_check). EM_FILA -> EM_ANDAMENTO -> CONCLUIDA
+ * pelo tempo (B21) ou pelo worker (W01, que tambem pode terminar em FALHOU); CANCELADA so por
+ * POST /scans/:id/cancelar (W09). Mudar a lista exige migration.
+ */
+export const STATUS_VARREDURA = ['EM_FILA', 'EM_ANDAMENTO', 'CONCLUIDA', 'FALHOU', 'CANCELADA'] as const;
+/** Varredura em curso: ainda vai mudar de status e ocupa o ativo (RN-003); so ela pode ser cancelada. */
+export const STATUS_VARREDURA_EM_CURSO = ['EM_FILA', 'EM_ANDAMENTO'] as const;
+/** Varredura encerrada: nao muda mais, libera o ativo e pode ser repetida (W09). */
+export const STATUS_VARREDURA_ENCERRADA = ['CONCLUIDA', 'FALHOU', 'CANCELADA'] as const;
 /** Status com que todo achado nasce (default de Finding.status; CHECK FindingStatusChange_criacao_check). */
 export const STATUS_INICIAL_FINDING = 'Aberta';
 

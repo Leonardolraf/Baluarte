@@ -364,6 +364,70 @@ describe('mockApi — ativos e varreduras', () => {
       vi.setSystemTime(new Date('2026-10-07T12:00:21Z'));
       await expect(mockApi.startScan(active.id)).resolves.toMatchObject({ status: 'queued' });
     });
+
+    it('cancela em curso (W09): fica cancelada sem achados mesmo depois da duração e libera o ativo', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-10-07T12:00:00Z'));
+      await loginAs('analyst');
+      const active = (await mockApi.listAssets()).find((a) => a.status === 'active' && a.id !== 'asset-005')!;
+      const before = (await mockApi.listVulnerabilities()).items.filter(
+        (v) => v.assetId === active.id,
+      ).length;
+      const scan = await mockApi.startScan(active.id);
+      vi.setSystemTime(new Date('2026-10-07T12:00:06Z'));
+      const cancelled = await mockApi.cancelScan(scan.id);
+      expect(cancelled).toMatchObject({
+        status: 'cancelled',
+        stage: 'Cancelada',
+        estimatedCompletionAt: null,
+      });
+      expect(cancelled.cancelledAt).toBe('2026-10-07T12:00:06.000Z');
+
+      vi.setSystemTime(new Date('2026-10-07T12:01:00Z'));
+      const later = (await mockApi.listScans()).find((s) => s.id === scan.id)!;
+      expect(later).toMatchObject({ status: 'cancelled', findingsCount: 0, finishedAt: null });
+      expect((await mockApi.listVulnerabilities()).items.filter((v) => v.assetId === active.id)).toHaveLength(
+        before,
+      );
+
+      await expectHttp(mockApi.cancelScan(scan.id), 409, 'VARREDURA_JA_CANCELADA');
+      await expectHttp(mockApi.cancelScan('nao-existe'), 404, 'VARREDURA_NAO_ENCONTRADA');
+      await expect(mockApi.startScan(active.id)).resolves.toMatchObject({ status: 'queued' });
+    });
+
+    it('não cancela a que o tempo já concluiu (W09: 409 VARREDURA_JA_CONCLUIDA)', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-10-07T12:00:00Z'));
+      await loginAs('analyst');
+      const active = (await mockApi.listAssets()).find((a) => a.status === 'active' && a.id !== 'asset-005')!;
+      const scan = await mockApi.startScan(active.id);
+      vi.setSystemTime(new Date('2026-10-07T12:00:25Z'));
+      await expectHttp(mockApi.cancelScan(scan.id), 409, 'VARREDURA_JA_CONCLUIDA');
+      expect((await mockApi.getScan(scan.id)).status).toBe('completed');
+    });
+
+    it('repete concluída ou cancelada no mesmo ativo, com o RN-003 (W09)', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-10-07T12:00:00Z'));
+      await loginAs('analyst');
+      const active = (await mockApi.listAssets()).find((a) => a.status === 'active' && a.id !== 'asset-005')!;
+      const first = await mockApi.startScan(active.id);
+      await expectHttp(mockApi.repeatScan(first.id), 409, 'VARREDURA_EM_ANDAMENTO');
+      await mockApi.cancelScan(first.id);
+      const second = await mockApi.repeatScan(first.id);
+      expect(second).toMatchObject({ assetId: active.id, status: 'queued' });
+      expect(second.id).not.toBe(first.id);
+      await expectHttp(mockApi.repeatScan(first.id), 409, 'VARREDURA_EM_ANDAMENTO');
+      vi.setSystemTime(new Date('2026-10-07T12:00:30Z'));
+      await expect(mockApi.repeatScan(second.id)).resolves.toMatchObject({ status: 'queued' });
+      await expectHttp(mockApi.repeatScan('nao-existe'), 404, 'VARREDURA_NAO_ENCONTRADA');
+    });
+
+    it('colaborador não cancela nem repete (W09)', async () => {
+      await loginAs('collaborator');
+      await expectHttp(mockApi.cancelScan('scan-005'), 403, 'PERFIL_SEM_PERMISSAO');
+      await expectHttp(mockApi.repeatScan('scan-001'), 403, 'PERFIL_SEM_PERMISSAO');
+    });
   });
 });
 

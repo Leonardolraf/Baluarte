@@ -245,3 +245,89 @@ describe('ScanListPage — varredura real (W01)', () => {
     expect(within(row).getByTestId('scan-error')).toHaveTextContent('22% dos testes');
   });
 });
+
+describe('ScanListPage: cancelar e repetir (W09)', () => {
+  it('cancela a varredura em curso depois da confirmação e libera o ativo', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const user = userEvent.setup();
+    renderAsAnalyst();
+    // db-central (scan-005) está em andamento no seed.
+    await screen.findByRole('option', { name: /db-central.*em andamento/ });
+    await user.click(
+      within(rowOf('db-central')).getByRole('button', { name: 'Cancelar a varredura de db-central' }),
+    );
+
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Nenhum achado será gerado'));
+    const row = rowOf('db-central');
+    await within(row).findByText('Cancelada');
+    expect(within(row).queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Repetir a varredura de db-central' })).toBeEnabled();
+    expect(screen.getByTestId('scan-action-notice')).toHaveTextContent(
+      'Varredura de db-central cancelada. O ativo já pode receber uma nova varredura.',
+    );
+    // O ativo volta a ser oferecido para nova varredura.
+    expect(screen.getByRole('option', { name: /^db-central/ })).toBeEnabled();
+    expect(screen.queryByRole('option', { name: /db-central.*em andamento/ })).not.toBeInTheDocument();
+  });
+
+  it('não cancela se a confirmação for recusada', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const cancelScan = vi.spyOn(mockApi, 'cancelScan');
+    const user = userEvent.setup();
+    renderAsAnalyst();
+    await screen.findByRole('option', { name: /db-central.*em andamento/ });
+    await user.click(within(rowOf('db-central')).getByRole('button', { name: /Cancelar a varredura/ }));
+    expect(cancelScan).not.toHaveBeenCalled();
+    expect(within(rowOf('db-central')).getByText('Em andamento')).toBeInTheDocument();
+  });
+
+  it('repete a concluída: nova varredura em fila e o Repetir do mesmo ativo fica bloqueado enquanto ela corre', async () => {
+    const user = userEvent.setup();
+    renderAsAnalyst();
+    await screen.findByText('Histórico');
+    // Só a varredura em curso tem Cancelar; as encerradas têm Repetir.
+    expect(screen.getAllByRole('button', { name: /^Cancelar a varredura/ })).toHaveLength(1);
+    await user.click(
+      within(rowOf('srv-web-01')).getByRole('button', { name: 'Repetir a varredura de srv-web-01' }),
+    );
+
+    expect(await screen.findByTestId('scan-action-notice')).toHaveTextContent(
+      'Nova varredura de srv-web-01 enfileirada.',
+    );
+    const rows = screen
+      .getAllByText('srv-web-01')
+      .map((el) => el.closest('tr'))
+      .filter(Boolean) as HTMLElement[];
+    expect(rows).toHaveLength(2);
+    // A mais recente (a nova) vem primeiro, em fila e com Cancelar.
+    expect(within(rows[0]!).getByText('Em fila')).toBeInTheDocument();
+    expect(within(rows[0]!).getByRole('button', { name: /Cancelar a varredura/ })).toBeInTheDocument();
+    const repeat = within(rows[1]!).getByRole('button', { name: /Repetir a varredura/ });
+    expect(repeat).toBeDisabled();
+    expect(repeat).toHaveAttribute('title', 'Já existe uma varredura em andamento para este ativo');
+  });
+
+  it('conflito do servidor (já concluída): mostra a mensagem e lê a lista de novo', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const { HttpError } = await import('@/lib/errors');
+    vi.spyOn(mockApi, 'cancelScan').mockRejectedValue(
+      new HttpError(
+        409,
+        'VARREDURA_JA_CONCLUIDA',
+        'A varredura já foi concluída e não pode mais ser cancelada',
+      ),
+    );
+    const listScans = vi.spyOn(mockApi, 'listScans');
+    const user = userEvent.setup();
+    renderAsAnalyst();
+    await screen.findByRole('option', { name: /db-central.*em andamento/ });
+    const before = listScans.mock.calls.length;
+    await user.click(within(rowOf('db-central')).getByRole('button', { name: /Cancelar a varredura/ }));
+
+    expect(await screen.findByTestId('form-error')).toHaveTextContent(
+      'A varredura já foi concluída e não pode mais ser cancelada',
+    );
+    expect(listScans.mock.calls.length).toBe(before + 1);
+    expect(screen.getByTestId('scan-action-notice')).toHaveTextContent('');
+  });
+});
