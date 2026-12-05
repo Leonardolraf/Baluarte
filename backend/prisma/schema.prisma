@@ -459,3 +459,36 @@ model MonitoringAcknowledgement {
   @@unique([userId, versao])
   @@index([versao, registradaEm])
 }
+
+// W03 (US-014, RF15): token de acesso da API REST externa (/api/v1), emitido pelo Administrador
+// para integracoes (SIEM, planilhas). So leitura, por escopo. O token e um JWT com prefixo
+// `blt_api_`, mostrado UMA vez; o banco guarda so o hash SHA-256 (como o node_key e o link de
+// redefinicao), e e o hash que decide: revogado, expirado ou desconhecido = 401. criadoPorId e
+// revogadoPorId sao id simples, SEM FK (como o autor do AuditLog): registro historico.
+model ApiToken {
+  id            String    @id // = jti do JWT
+  tokenHash     String    @unique // SHA-256 (hex) do token inteiro, com o prefixo
+  finalToken    String    // CHECK: 8 caracteres; os ultimos do token (identificacao na tela e na auditoria)
+  descricao     String    // CHECK: 1 a 100
+  escopos       String[]  // CHECK: nao vazio e so ESCOPOS_API (models/tokenApi.model.ts)
+  criadoPorId   String
+  criadoEm      DateTime  @default(now())
+  expiraEm      DateTime  // CHECK: depois de criadoEm
+  ultimoUsoEm   DateTime?
+  revogadoEm    DateTime?
+  revogadoPorId String?   // CHECK: presente quando revogado
+
+  @@index([criadoEm])
+}
+
+// Contador dos limites da API externa (DT09: a vaga e reservada ANTES da leitura). `chave` e
+// `uso:<id do token>` (requisicoes por minuto de cada token) ou `recusa:<ip>` (tentativas
+// recusadas que entram na auditoria por minuto). Linhas fora da janela sao podadas na reserva.
+model ApiTokenEvento {
+  id       String   @id
+  chave    String   // CHECK: 1 a 120
+  criadoEm DateTime
+
+  @@index([chave, criadoEm])
+  @@index([criadoEm])
+}

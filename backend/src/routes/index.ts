@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { rotasAnaliseArquivo } from './analiseArquivo.routes.js';
+import { rotasApiExterna } from './apiExterna.routes.js';
 import { rotasAgente } from './agente.routes.js';
 import { rotasAtivos } from './ativo.routes.js';
 import { rotasAvisoMonitoramento } from './avisoMonitoramento.routes.js';
@@ -10,6 +11,7 @@ import { rotasDashboard } from './dashboard.routes.js';
 import { rotasDepartamentos } from './departamento.routes.js';
 import { rotasEstacoes } from './estacao.routes.js';
 import { rotasNotificacoes } from './notificacao.routes.js';
+import { rotasTokensApi } from './tokenApi.routes.js';
 import { rotasTreinamento } from './treinamento.routes.js';
 import { rotasUsuarios } from './usuario.routes.js';
 import { rotasVarreduras } from './varredura.routes.js';
@@ -36,3 +38,6 @@ rotasAgente(apiRouter);
 rotasAuditoria(apiRouter);
 rotasEstacoes(apiRouter);
 rotasAvisoMonitoramento(apiRouter);
+// W03: tokens da API externa (tela de integracoes) e a propria API externa (/v1, por token).
+rotasTokensApi(apiRouter);
+rotasApiExterna(apiRouter);

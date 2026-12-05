@@ -1,4 +1,4 @@
-import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
+import { createHash, createHmac, createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -152,6 +152,19 @@ function segredoHs256EmTransicao(): string | null {
   const segredo = process.env.JWT_SECRET;
   if (!prazo || !segredo || Date.now() >= prazo.getTime()) return null;
   return segredo;
+}
+
+/**
+ * Chave derivada da chave privada do JWT para outro uso (HMAC-SHA256 da chave privada em DER com
+ * um rotulo fixo). O token da API externa (W03) e assinado com ela em HS256: a sessao so aceita
+ * RS256 com `kid` conhecido, entao um token de API nunca passa como sessao, e o token de sessao
+ * nao tem a assinatura HMAC; nao ha variavel de ambiente nova. Trocar a chave privada (rotacao do
+ * W07) troca tambem esta chave: os tokens de API emitidos antes deixam de valer e precisam ser
+ * gerados de novo (as chaves publicas anteriores nao servem para derivar um HMAC).
+ */
+export function chaveDerivada(rotulo: string): Buffer {
+  const der = carregar().privada.export({ type: 'pkcs8', format: 'der' });
+  return createHmac('sha256', der).update(rotulo).digest();
 }
 
 /**

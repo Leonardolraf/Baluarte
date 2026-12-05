@@ -12,6 +12,9 @@ delete process.env.JWT_PRIVATE_KEY;
 
 const { exigeCienciaAviso, exigeSessao, exigeToken, exigePerfil } = await import('../../src/middlewares/auth.middleware.js');
 const { apiRouter } = await import('../../src/routes/index.js');
+// W03: as rotas /v1 da API externa nao tem sessao de usuario (nem gate de ciencia): autenticam
+// pelo token de API (exigeTokenApi), conferido em tests/unidade/token-api.test.ts.
+const { exigeTokenApi } = await import('../../src/middlewares/tokenApi.middleware.js');
 
 function resposta() {
   const r = {
@@ -106,7 +109,7 @@ describe('introspecção do router: o gate cobre toda rota autenticada', () => {
     assert.equal(EXCECOES_DO_GATE.length, 5);
     assert.deepEqual(comSessaoSemGate, [...EXCECOES_DO_GATE].sort());
     for (const r of todas) {
-      const autenticada = r.handles.includes(exigeToken) || r.handles.includes(exigeSessao);
+      const autenticada = r.handles.includes(exigeToken) || r.handles.includes(exigeSessao) || r.handles.includes(exigeTokenApi);
       if (!autenticada) assert.ok(PUBLICAS.includes(r.chave), `rota sem autenticação fora da lista de públicas: ${r.chave}`);
       assert.ok(!(r.handles.includes(exigeToken) && r.handles.includes(exigeSessao)), `${r.chave} com os dois middlewares`);
     }
