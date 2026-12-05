@@ -1,6 +1,7 @@
 import { falhar } from '../utils/resposta.js';
 import { SEM_DEPARTAMENTO } from '../models/dominio.model.js';
 import { registrarAuditoria } from './auditoria.service.js';
+import { solicitarAvaliacao } from './disparoAlerta.service.js';
 import {
   dadosDaAbertura,
   dadosTreinamento,
@@ -86,6 +87,7 @@ export async function abrirPeloLink(token: string, origem: OrigemAbertura = {}) 
     const agora = new Date();
     await repo.marcarClique(evento.id, agora, evento.abertoEm ?? agora);
     await registrarAuditoria(evento.userId, 'CLIQUE_LINK_PHISHING', `${evento.campaign.nome} / ${evento.destinatario}`);
+    solicitarAvaliacao('evento'); // W04: alerta de taxa de clique
   }
   await contarAbertura(evento.id, origem);
   return dadosTreinamento(evento);

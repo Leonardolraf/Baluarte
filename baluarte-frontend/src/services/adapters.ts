@@ -4,6 +4,12 @@ import type {
   ApiTokenIssued,
   ApiTokenScope,
   ApiTokenState,
+  AlertDelivery,
+  AlertEventType,
+  AlertFiring,
+  AlertFiringList,
+  AlertRule,
+  AlertRuleInput,
   AuditChainBreakReason,
   AuditEntry,
   AuditOrigin,
@@ -1184,6 +1190,105 @@ export function toTrainingOverview(raw: BackendTrainingOverview): TrainingOvervi
       completions: d.conclusoes,
     })),
   };
+}
+
+// ---- Alertas automáticos (W04, US-013) --------------------------------------
+
+export type BackendAlertEventType = 'CVSS_MINIMO' | 'TAXA_CLIQUE' | 'ARQUIVO_MALICIOSO' | 'ESTACAO_OFFLINE';
+
+export interface BackendAlertRule {
+  id: string;
+  nome: string;
+  tipoEvento: BackendAlertEventType;
+  limiar: number | null;
+  canal: string;
+  ativo: boolean;
+  criadoEm: string;
+  disparos: number;
+  ultimoDisparoEm: string | null;
+}
+
+export interface BackendAlertFiring {
+  id: string;
+  regraId: string;
+  nomeAlerta: string;
+  tipoEvento: BackendAlertEventType;
+  titulo: string;
+  link: string;
+  criadoEm: string;
+  lido: boolean;
+  envio: 'PENDENTE' | 'ENVIADO' | 'FALHOU' | 'DISPENSADO';
+}
+
+const ALERT_EVENT_FROM_BACKEND: Record<BackendAlertEventType, AlertEventType> = {
+  CVSS_MINIMO: 'cvss',
+  TAXA_CLIQUE: 'clickRate',
+  ARQUIVO_MALICIOSO: 'maliciousFile',
+  ESTACAO_OFFLINE: 'stationOffline',
+};
+
+export const ALERT_EVENT_TO_BACKEND: Record<AlertEventType, BackendAlertEventType> = {
+  cvss: 'CVSS_MINIMO',
+  clickRate: 'TAXA_CLIQUE',
+  maliciousFile: 'ARQUIVO_MALICIOSO',
+  stationOffline: 'ESTACAO_OFFLINE',
+};
+
+const ALERT_DELIVERY_FROM_BACKEND: Record<BackendAlertFiring['envio'], AlertDelivery> = {
+  PENDENTE: 'pending',
+  ENVIADO: 'sent',
+  FALHOU: 'failed',
+  DISPENSADO: 'skipped',
+};
+
+export function toAlertRule(raw: BackendAlertRule): AlertRule {
+  return {
+    id: raw.id,
+    name: raw.nome,
+    eventType: ALERT_EVENT_FROM_BACKEND[raw.tipoEvento],
+    threshold: raw.limiar,
+    channel: 'email',
+    active: raw.ativo,
+    createdAt: raw.criadoEm,
+    firings: raw.disparos,
+    lastFiredAt: raw.ultimoDisparoEm,
+  };
+}
+
+export function fromAlertRuleInput(input: AlertRuleInput): {
+  nome: string;
+  tipoEvento: BackendAlertEventType;
+  limiar: number | null;
+  canal: 'EMAIL';
+} {
+  return {
+    nome: input.name,
+    tipoEvento: ALERT_EVENT_TO_BACKEND[input.eventType],
+    limiar: input.threshold,
+    canal: 'EMAIL',
+  };
+}
+
+export function toAlertFiring(raw: BackendAlertFiring): AlertFiring {
+  return {
+    id: raw.id,
+    ruleId: raw.regraId,
+    ruleName: raw.nomeAlerta,
+    eventType: ALERT_EVENT_FROM_BACKEND[raw.tipoEvento],
+    title: raw.titulo,
+    link: raw.link,
+    createdAt: raw.criadoEm,
+    read: raw.lido,
+    delivery: ALERT_DELIVERY_FROM_BACKEND[raw.envio],
+  };
+}
+
+export function toAlertFiringList(
+  dados: BackendAlertFiring[],
+  resumo?: { naoLidos?: number },
+): AlertFiringList {
+  const items = dados.map(toAlertFiring);
+  return { items, unread: resumo?.naoLidos ?? items.filter((i) => !i.read).length };
 }
 
 export function toNotificationPreferences(raw: BackendNotificationPreferences): NotificationPreferences {

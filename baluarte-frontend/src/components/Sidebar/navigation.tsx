@@ -3,6 +3,7 @@ import type { RBACRole } from '@/types';
 import { ROUTE_ROLES } from '@/lib/roles';
 import {
   ActivityIcon,
+  BellIcon,
   BugIcon,
   ClockIcon,
   DashboardIcon,
@@ -90,6 +91,13 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: <FileScanIcon />,
         roles: ROUTE_ROLES.files,
         end: true,
+      },
+      {
+        to: '/alerts',
+        description: 'Alertas automáticos por e-mail quando o risco passa do limite',
+        label: 'Alertas',
+        icon: <BellIcon />,
+        roles: ROUTE_ROLES.alerts,
       },
     ],
   },

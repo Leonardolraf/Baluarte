@@ -15,6 +15,7 @@ import * as repo from '../repositories/analiseArquivo.repository.js';
 import { falhar } from '../utils/resposta.js';
 import { registrarAuditoria } from './auditoria.service.js';
 import * as segundaOpiniao from './segundaOpiniao.service.js';
+import { solicitarAvaliacao } from './disparoAlerta.service.js';
 
 // Analise de arquivo (B04): o arquivo passa em fluxo pelo ClamAV, com o SHA-256 e o tamanho
 // calculados no caminho, e e descartado. Nada vai para disco nem volta para o navegador.
@@ -176,6 +177,7 @@ export async function analisar(usuario: UsuarioAtual, nomeOriginal: string | und
     ...(await segundaOpiniao.obter(sha256)),
   });
   const deCampanha = origem ? `; anexo da campanha ${origem.campanha.nome} (${origem.campanha.id})` : '';
+  if (registro.resultado === 'AMEACA') solicitarAvaliacao('evento'); // W04: alerta de arquivo malicioso
   await registrarAuditoria(usuario.id, 'ANALISAR_ARQUIVO', `${registro.nome} (${registro.sha256}): ${registro.resultado}${registro.ameaca ? ` ${registro.ameaca}` : ''}; VirusTotal: ${registro.vtSituacao}${deCampanha}`);
   return {
     mensagem: mensagemDoResultado(registro.ameaca),

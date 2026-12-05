@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { rotasAlertas } from './alerta.routes.js';
 import { rotasAnaliseArquivo } from './analiseArquivo.routes.js';
 import { rotasApiExterna } from './apiExterna.routes.js';
 import { rotasAgente } from './agente.routes.js';
@@ -34,6 +35,7 @@ rotasCampanhas(apiRouter);
 rotasTreinamento(apiRouter);
 rotasDashboard(apiRouter);
 rotasNotificacoes(apiRouter);
+rotasAlertas(apiRouter);
 rotasAnaliseArquivo(apiRouter);
 rotasAgente(apiRouter);
 rotasAuditoria(apiRouter);

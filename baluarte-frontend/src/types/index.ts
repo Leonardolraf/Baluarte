@@ -1182,3 +1182,49 @@ export interface SortState<K extends string = string> {
   key: K;
   direction: SortDirection;
 }
+
+// ---- Alertas automáticos (W04, US-013) --------------------------------------
+
+/** Tipos de evento de um alerta (CVSS_MINIMO, TAXA_CLIQUE, ARQUIVO_MALICIOSO, ESTACAO_OFFLINE na API). */
+export const ALERT_EVENT_TYPES = ['cvss', 'clickRate', 'maliciousFile', 'stationOffline'] as const;
+export type AlertEventType = (typeof ALERT_EVENT_TYPES)[number];
+
+export interface AlertRule {
+  id: string;
+  name: string;
+  eventType: AlertEventType;
+  /** Nota CVSS mínima (0,1–10) ou taxa de clique mínima em % (1–100); `null` nos tipos sem limiar. */
+  threshold: number | null;
+  channel: 'email';
+  active: boolean;
+  createdAt: string;
+  firings: number;
+  lastFiredAt: string | null;
+}
+
+export interface AlertRuleInput {
+  name: string;
+  eventType: AlertEventType;
+  threshold: number | null;
+}
+
+/** Situação do e-mail do disparo (o aviso no sino existe em todos os casos). */
+export type AlertDelivery = 'pending' | 'sent' | 'failed' | 'skipped';
+
+export interface AlertFiring {
+  id: string;
+  ruleId: string;
+  ruleName: string;
+  eventType: AlertEventType;
+  title: string;
+  /** Caminho do frontend com os detalhes (ex.: /vulnerabilities/:id). */
+  link: string;
+  createdAt: string;
+  read: boolean;
+  delivery: AlertDelivery;
+}
+
+export interface AlertFiringList {
+  items: AlertFiring[];
+  unread: number;
+}

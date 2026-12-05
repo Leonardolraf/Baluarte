@@ -32,6 +32,7 @@ const UserManagementPage = lazy(() => import('@/pages/Users/UserManagementPage')
 const UserFormPage = lazy(() => import('@/pages/Users/UserFormPage'));
 const AuditLogPage = lazy(() => import('@/pages/Audit/AuditLogPage'));
 const IntegrationsPage = lazy(() => import('@/pages/Integrations/IntegrationsPage'));
+const AlertsPage = lazy(() => import('@/pages/Alerts/AlertsPage'));
 const SettingsPage = lazy(() => import('@/pages/Settings/SettingsPage'));
 const MonitoringNoticePage = lazy(() => import('@/pages/Monitoring/MonitoringNoticePage'));
 const AulasLayout = lazy(() => import('@/pages/Aulas/AulasLayout'));
@@ -66,7 +67,7 @@ function NotFound() {
  *  - Públicas: /login, /reset-password, /definir-senha, /about, a área de aulas (/aulas, #12),
  *    /t/:token e /t/:token/reportar (links do e-mail simulado da campanha)
  *  - Protegidas (qualquer perfil): /dashboard, /files, /training/:id, /settings, /monitoring
- *  - Admin + Analista: /vulnerabilities[/:id], /assets[/new], /scans, /stations[/:id], /trainings,
+ *  - Admin + Analista: /vulnerabilities[/:id], /assets[/new], /scans, /alerts, /stations[/:id], /trainings,
  *    /campaigns[/new|/:id]
  *  - Admin: /users, /users/new, /users/:id/edit, /audit, /integrations
  */
@@ -135,6 +136,10 @@ export const routes: RouteObject[] = [
               { path: '/assets', element: page(<AssetListPage />) },
               { path: '/assets/new', element: page(<AssetFormPage />) },
             ],
+          },
+          {
+            element: <ProtectedRoute roles={ROUTE_ROLES.alerts} />,
+            children: [{ path: '/alerts', element: page(<AlertsPage />) }],
           },
           {
             element: <ProtectedRoute roles={ROUTE_ROLES.scans} />,

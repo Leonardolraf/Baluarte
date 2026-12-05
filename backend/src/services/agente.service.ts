@@ -35,6 +35,7 @@ import {
 } from '../models/agente.model.js';
 import { registrarAuditoria } from './auditoria.service.js';
 import { verificarEmSegundoPlano } from './cruzamento.service.js';
+import { solicitarAvaliacao } from './disparoAlerta.service.js';
 import * as repo from '../repositories/agente.repository.js';
 import { codigoHash, ehCodigoVinculo } from '../models/vinculoEstacao.model.js';
 import * as vinculoRepo from '../repositories/vinculoEstacao.repository.js';
@@ -293,6 +294,8 @@ export async function receberLog(nodeKey: string, tipo: string, eventos: unknown
   // B14: inventario de programas novo -> cruzamento com as bases de vulnerabilidades, sem
   // segurar a resposta ao agente (e sem rodar onde o processo congela depois de responder).
   if (programasNovos) verificarEmSegundoPlano(estacao.id);
+  // W04: o logger dos agentes e um dos relogios da avaliacao (estacao offline), com intervalo minimo.
+  solicitarAvaliacao('leitura');
   return true;
 }
 

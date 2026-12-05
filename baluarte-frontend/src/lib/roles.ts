@@ -29,6 +29,8 @@ export const ROUTE_ROLES = {
   campaigns: ['admin', 'analyst'],
   /** Estações monitoradas pelo agente osquery (B13): GET /estacoes só para Administrador/Analista. */
   stations: ['admin', 'analyst'],
+  /** Alertas automáticos (W04, US-013): /alertas só para Administrador/Analista no servidor. */
+  alerts: ['admin', 'analyst'],
   /** Código de vínculo do instalador (#9): POST/GET/DELETE /estacoes/vinculos só para Administrador. */
   stationEnrollment: ['admin'],
   /** Tokens da API externa (W03, US-014): /tokens-api só para Administrador. */

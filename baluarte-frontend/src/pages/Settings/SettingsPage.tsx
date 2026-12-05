@@ -238,7 +238,8 @@ const NOTIFICATION_OPTIONS: NotificationOption[] = [
   {
     key: 'emailAlerts',
     label: 'Alertas por e-mail',
-    description: 'Receba um e-mail a cada nova vulnerabilidade crítica ou alta',
+    description:
+      'Receba por e-mail os alertas automáticos que você configurou em Alertas (agrupados, no máximo um e-mail a cada 15 minutos)',
   },
   {
     key: 'criticalOnly',
