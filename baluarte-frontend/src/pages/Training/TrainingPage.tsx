@@ -163,9 +163,9 @@ export default function TrainingPage({ viaLink = false }: { viaLink?: boolean })
           <div>
             <p className="font-medium">Isto era uma simulação de phishing.</p>
             <p className="mt-0.5">
-              Você acabou de enviar seus dados em uma página falsa. Em um ataque real, suas
-              credenciais teriam sido roubadas agora. Nada do que você digitou foi guardado — use
-              o treinamento abaixo para reconhecer o próximo golpe.
+              Você acabou de enviar seus dados em uma página falsa. Em um ataque real, suas credenciais teriam
+              sido roubadas agora. Nada do que você digitou foi guardado — use o treinamento abaixo para
+              reconhecer o próximo golpe.
             </p>
           </div>
         </div>
