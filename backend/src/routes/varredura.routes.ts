@@ -8,5 +8,7 @@ import { wrap } from '../utils/resposta.js';
 export function rotasVarreduras(r: Router) {
   r.post('/scans', exigeToken, exigePerfil(...OPERADORES), wrap(varreduraController.iniciar));
   r.get('/scans', exigeToken, exigePerfil(...OPERADORES), wrap(varreduraController.listar));
+  // W01: antes de /scans/:id ("configuracao" nao e id).
+  r.get('/scans/configuracao', exigeToken, exigePerfil(...OPERADORES), wrap(varreduraController.configuracao));
   r.get('/scans/:id', exigeToken, exigePerfil(...OPERADORES), wrap(varreduraController.detalhe));
 }

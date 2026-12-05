@@ -213,12 +213,23 @@ model Scan {
   id          String    @id @default(cuid())
   assetId     String
   asset       Asset     @relation(fields: [assetId], references: [id], onDelete: Restrict)
-  status      String    @default("EM_FILA") // CHECK: EM_FILA | EM_ANDAMENTO | CONCLUIDA
+  status      String    @default("EM_FILA") // CHECK: EM_FILA | EM_ANDAMENTO | CONCLUIDA | FALHOU (FALHOU so no modo real)
   criadoEm    DateTime  @default(now())
   concluidoEm DateTime?
   findings    Finding[]
+  // W01: SIMULADO (padrao: ciclo por tempo, achados do catalogo) ou REAL (worker com OWASP ZAP
+  // e Nuclei, so alvo da allowlist). Os campos abaixo sao so do modo real: o progresso e a etapa
+  // vem do worker (o simulado continua derivado do tempo, nunca gravado), `atualizadoEm` e o
+  // heartbeat do worker e `erro` diz por que a varredura FALHOU.
+  modo         String    @default("SIMULADO") // CHECK: SIMULADO | REAL
+  progresso    Int?      // CHECK: 0 a 100; nulo no simulado
+  etapa        String?   // CHECK: ate 200 caracteres
+  erro         String?   // CHECK: ate 1000 caracteres; so com status FALHOU
+  iniciadoEm   DateTime?
+  atualizadoEm DateTime?
 
   @@index([assetId])
+  @@index([modo, status])
 }
 
 // Cascade: o achado so existe dentro da varredura que o gerou.

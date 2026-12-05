@@ -46,8 +46,8 @@ export interface ProgressoVarredura {
   progresso: number;
   /** Etapa legivel ("Na fila", uma de ETAPAS_ANDAMENTO ou "Concluída"). */
   etapa: string;
-  /** Quando a varredura conclui (ou concluiu), em ISO 8601. */
-  estimativaConclusao: string;
+  /** Quando a varredura conclui (ou concluiu), em ISO 8601; null na real em curso (sem previsao honesta). */
+  estimativaConclusao: string | null;
 }
 
 function noAndamento(decorrido: number): Pick<ProgressoVarredura, 'progresso' | 'etapa'> {
@@ -72,9 +72,18 @@ export function progressoPorTempo(criadoEm: Date, agora: Date = new Date()): Pro
  * chega a 100 antes de o status mudar no banco. Assim status e progresso nunca se contradizem.
  */
 export function progressoDaVarredura(
-  scan: { status: string; criadoEm: Date; concluidoEm: Date | null },
+  scan: { status: string; criadoEm: Date; concluidoEm: Date | null; modo?: string; progresso?: number | null; etapa?: string | null },
   agora: Date = new Date(),
 ): ProgressoVarredura {
+  // W01: na real o progresso e a etapa sao os que o worker gravou (nada derivado do tempo).
+  if (scan.modo === 'REAL') {
+    const concluida = scan.status === 'CONCLUIDA';
+    return {
+      progresso: concluida ? 100 : Math.min(99, Math.max(0, scan.progresso ?? 0)),
+      etapa: scan.etapa ?? (concluida ? ETAPA_CONCLUIDA : ETAPA_FILA),
+      estimativaConclusao: scan.concluidoEm?.toISOString() ?? null,
+    };
+  }
   const previsto = new Date(scan.criadoEm.getTime() + DURACAO_VARREDURA_MS);
   if (scan.status === 'CONCLUIDA')
     return { progresso: 100, etapa: ETAPA_CONCLUIDA, estimativaConclusao: (scan.concluidoEm ?? previsto).toISOString() };
