@@ -22,7 +22,7 @@
 //   E2E_MAILPIT_URL (http://localhost:8025)  E2E_SMTP_HOST (127.0.0.1)  E2E_SMTP_PORT (1025)
 //   E2E_KEEP_DB=1 mantém o banco no fim (para investigar).
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -275,7 +275,8 @@ async function iniciarApi({ comClamav, segredo }) {
       ...envBanco(),
       NODE_ENV: 'development',
       PORT: String(API_PORT),
-      JWT_SECRET: segredo.jwt,
+      JWT_PRIVATE_KEY: segredo.jwt,
+      JWT_PRIVATE_KEY_FILE: '',
       FRONTEND_URL: `http://localhost:${WEB_PORT}`,
       // E-mail: Mailpit (convite e redefinição), nunca um provedor real.
       SMTP_HOST,
@@ -389,7 +390,7 @@ async function principal() {
   for (const porta of [API_PORT, WEB_PORT, BASES_PORT]) await exigirPortaLivre(porta);
   urlBanco = montarUrlBanco();
   rmSync(LOGS, { recursive: true, force: true }); // logs só desta rodada
-  const segredo = { osquery: randomBytes(24).toString('hex'), jwt: randomBytes(32).toString('hex') };
+  const segredo = { osquery: randomBytes(24).toString('hex'), jwt: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) };
 
   await garantirMailpit();
   const comClamav = await prepararClamav();

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import jwt from 'jsonwebtoken';
 import {
+  assinarComoServidor,
   ADMIN,
   ANALISTA,
   SENHA_CONTA,
@@ -206,11 +207,7 @@ describe('sessão: logout, renovação e troca de senha', () => {
   it('renovar recusa sessão iniciada há mais de 8 h', async () => {
     const conta = await criarUsuario(admin, 'Colaborador', 'renova-max');
     const antigo = Math.floor(Date.now() / 1000) - 8 * 3600 - 60;
-    const forjado = jwt.sign(
-      { idUsuario: conta.id, email: conta.email, perfil: 'Colaborador', inicioSessao: antigo },
-      'segredo-somente-para-testes',
-      { expiresIn: '30m' },
-    );
+    const forjado = assinarComoServidor({ idUsuario: conta.id, email: conta.email, perfil: 'Colaborador', inicioSessao: antigo });
     esperaErro(await chamar('POST', '/auth/renovar', { token: forjado }), 401, 'SESSAO_EXPIRADA');
   });
 

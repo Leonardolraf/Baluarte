@@ -87,12 +87,11 @@ echo "SHA-256 do $DEB conferido: $OBTIDO"
 # ---- 3. Stack ------------------------------------------------------------------------------
 # Segredos só desta execução: só existem no ambiente deste processo e nos contêineres.
 VAL_DB_SENHA=$(aleatorio)
-VAL_JWT_SECRET=$(aleatorio)
 VAL_ENROLL_SECRET=$(aleatorio)
 VAL_CA="$(caminho_docker "$TMP/certs")/ca.crt"
 VAL_CERTS_SERVIDOR=$(caminho_docker "$TMP/certs/servidor")
 VAL_PACOTE="$(caminho_docker "$CACHE")/$DEB"
-export VAL_DB_SENHA VAL_JWT_SECRET VAL_ENROLL_SECRET VAL_CA VAL_CERTS_SERVIDOR VAL_PACOTE
+export VAL_DB_SENHA VAL_ENROLL_SECRET VAL_CA VAL_CERTS_SERVIDOR VAL_PACOTE
 
 passo "construindo as imagens da API e do app deste repositório (pode levar alguns minutos)"
 dc build backend app

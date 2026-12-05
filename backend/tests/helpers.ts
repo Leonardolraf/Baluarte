@@ -15,11 +15,15 @@
 import 'dotenv/config';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createPublicKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Express } from 'express';
+import jwt from 'jsonwebtoken';
+// So funcoes puras do token (le o ambiente na hora do uso), seguro antes de prepararBanco.
+import { kidDe } from '../src/services/token.service.js';
 
 /** Senha que `criarUsuario` cadastra pelo link do convite (nao existe senha provisoria). */
 export const SENHA_CONTA = 'Conta@1234';
@@ -29,6 +33,27 @@ export const ANALISTA = { email: 'analista@empresa.com', senha: 'Senha@123' };
 function npx(args: string): void {
   const r = spawnSync(`npx ${args}`, { shell: true, encoding: 'utf8', env: process.env });
   if (r.status !== 0) throw new Error(`falha em "npx ${args}":\n${r.stdout}\n${r.stderr}`);
+}
+
+let chaveDeTeste: KeyObject | null = null;
+
+/** Chave privada RSA deste processo de teste (a mesma que o servidor usa depois de prepararBanco). */
+export function chavePrivadaDeTeste(): KeyObject {
+  chaveDeTeste ??= generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey;
+  return chaveDeTeste;
+}
+
+/** Chave publica correspondente, em PEM (o que um atacante conhece). */
+export function chavePublicaDeTestePem(): string {
+  return createPublicKey(chavePrivadaDeTeste()).export({ type: 'spki', format: 'pem' }) as string;
+}
+
+/**
+ * Assina como o servidor (RS256, com o kid da chave de teste): para forjar tokens "bem assinados"
+ * e provar que a assinatura valida nao basta (o servidor ainda rele perfil/status do banco).
+ */
+export function assinarComoServidor(payload: Record<string, unknown>, opts: jwt.SignOptions = { expiresIn: '30m' }): string {
+  return jwt.sign(payload, chavePrivadaDeTeste(), { algorithm: 'RS256', keyid: kidDe(createPublicKey(chavePrivadaDeTeste())), ...opts });
 }
 
 const HOSTS_LOCAIS = new Set(['localhost', '127.0.0.1', '::1', 'db']);
@@ -63,6 +88,13 @@ export function configurarBancoDeTeste(testFileUrl: string): string {
   if (url.hostname === 'localhost') url.hostname = '127.0.0.1';
   process.env.DATABASE_URL = url.toString();
   process.env.DIRECT_URL = url.toString();
+  // W07: o JWT e RS256. Chave RSA gerada na hora, por processo de teste (nunca em disco);
+  // `assinarComoServidor` assina com ela para forjar tokens "bem assinados". O JWT_SECRET
+  // fica so para os testes da transicao HS256, que comeca desligada.
+  process.env.JWT_PRIVATE_KEY = chavePrivadaDeTeste().export({ type: 'pkcs8', format: 'pem' }) as string;
+  delete process.env.JWT_PRIVATE_KEY_FILE;
+  delete process.env.JWT_CHAVES_PUBLICAS_ANTERIORES;
+  delete process.env.JWT_HS256_ACEITAR_ATE;
   process.env.JWT_SECRET = 'segredo-somente-para-testes';
   process.env.NODE_ENV = 'test';
   // Com NODE_ENV=test os e-mails vao para a caixa em memoria (src/config/email.ts), nunca para SMTP.

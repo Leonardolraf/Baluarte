@@ -54,7 +54,7 @@ const ehDominioDoContrato = (entrada: string) =>
 
 /**
  * DT28: falha cedo se DOMINIO_INTERNO nao servir para producao. Chamar antes do listen(),
- * junto de validarSegredoJwt(). Em producao exige pelo menos uma entrada, todas validas e
+ * junto de validarChavesJwt(). Em producao exige pelo menos uma entrada, todas validas e
  * nenhuma no dominio do contrato (`@empresa.com`, que e de um terceiro real). Fora de
  * producao nao faz nada: sem a variavel, o padrao continua `@empresa.com` (Newman, Robot,
  * seed de contrato e testes).

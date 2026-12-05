@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import type { NextFunction, Request, Response } from 'express';
 
 process.env.NODE_ENV = 'test';
-process.env.JWT_SECRET = 'segredo-unitario-de-teste';
+delete process.env.JWT_PRIVATE_KEY;
 
 const { exigeCienciaAviso, exigeSessao, exigeToken, exigePerfil } = await import('../../src/middlewares/auth.middleware.js');
 const { apiRouter } = await import('../../src/routes/index.js');

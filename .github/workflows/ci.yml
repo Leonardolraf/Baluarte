@@ -8,6 +8,7 @@
 #   chrome-mobile, no Google Chrome que já vem instalado no runner ubuntu-24.04).
 #
 # Nenhum segredo: a senha do Postgres e o JWT_SECRET abaixo são valores de teste, válidos só
+# (a chave RSA do JWT, W07, é gerada em memória por processo de teste em tests/helpers.ts),
 # dentro do contêiner do job. O workflow não lê `secrets.*`, não publica nada e não fala com a
 # VM, a Vercel ou o Supabase. Fora daqui: ClamAV real, e2e em modo real, Newman, Robot, carga.
 name: CI

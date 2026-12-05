@@ -28,7 +28,7 @@ services:
     environment:
       - DATABASE_URL=postgresql://baluarte:${VAL_DB_SENHA}@db:5432/baluarte_validacao?schema=public
       - DIRECT_URL=postgresql://baluarte:${VAL_DB_SENHA}@db:5432/baluarte_validacao?schema=public
-      - JWT_SECRET=${VAL_JWT_SECRET:?}
+      # Sem JWT_PRIVATE_KEY: o entrypoint gera a chave RS256 no /data do contêiner (W07).
       - PORT=8080
       - NODE_ENV=development
       - SEED_DEMO=0

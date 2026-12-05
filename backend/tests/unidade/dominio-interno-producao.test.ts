@@ -8,6 +8,7 @@
 import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'node:net';
 import { resolve } from 'node:path';
 import { dominioInterno, destinatarioInterno, validarDominioInterno } from '../../src/models/dominio.model.js';
@@ -85,14 +86,17 @@ function portaLivre(): Promise<number> {
 }
 
 // Sobe src/server.ts e espera sair (recusa) ou anunciar que está ouvindo (sobe).
-async function subirServidor(dominio: string): Promise<{ subiu: boolean; codigo: number | null; saida: string }> {
+// W07: chave RSA de teste, gerada na hora (nunca em disco). Vazio nas variaveis = ausente.
+const CHAVE_JWT = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+
+async function subirServidor(dominio: string, jwt: Record<string, string> = { JWT_PRIVATE_KEY: CHAVE_JWT }): Promise<{ subiu: boolean; codigo: number | null; saida: string }> {
   const porta = await portaLivre();
   return new Promise((ok) => {
     const filho = spawn(process.execPath, ['--import', 'tsx', 'src/server.ts'], {
       cwd: resolve(import.meta.dirname, '../..'),
       // DOMINIO_INTERNO vazio (não ausente): o dotenv não sobrescreve variável já definida,
       // então o backend/.env local não interfere.
-      env: { ...process.env, NODE_ENV: 'production', PORT: String(porta), JWT_SECRET: 'segredo-de-producao-do-teste-dt28', DOMINIO_INTERNO: dominio },
+      env: { ...process.env, NODE_ENV: 'production', PORT: String(porta), JWT_PRIVATE_KEY: '', JWT_PRIVATE_KEY_FILE: '', JWT_HS256_ACEITAR_ATE: '', JWT_CHAVES_PUBLICAS_ANTERIORES: '', ...jwt, DOMINIO_INTERNO: dominio },
     });
     let saida = '';
     const ler = (b: Buffer) => {
@@ -122,5 +126,26 @@ describe('src/server.ts em produção (DT28)', () => {
   it('com um domínio válido o processo sobe', async () => {
     const r = await subirServidor('@baluarte.test');
     assert.equal(r.subiu, true, r.saida);
+  });
+});
+
+describe('src/server.ts em produção: chave do JWT (W07)', () => {
+  it('sem chave RSA o processo não sobe e o log explica o motivo', async () => {
+    const r = await subirServidor('@baluarte.test', {});
+    assert.equal(r.subiu, false);
+    assert.notEqual(r.codigo, 0);
+    assert.match(r.saida, /JWT_PRIVATE_KEY .*obrigatória em produção/);
+  });
+
+  it('só com o JWT_SECRET antigo (HS256) também não sobe', async () => {
+    const r = await subirServidor('@baluarte.test', { JWT_SECRET: 'segredo-antigo-bem-longo-de-producao' });
+    assert.equal(r.subiu, false);
+    assert.match(r.saida, /JWT_PRIVATE_KEY/);
+  });
+
+  it('com chave RSA válida sobe e anuncia RS256 com o kid', async () => {
+    const r = await subirServidor('@baluarte.test');
+    assert.equal(r.subiu, true, r.saida);
+    assert.match(r.saida, /JWT RS256, kid [A-Za-z0-9_-]{43}/);
   });
 });

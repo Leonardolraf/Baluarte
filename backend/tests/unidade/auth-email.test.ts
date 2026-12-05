@@ -7,10 +7,11 @@ import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 
 process.env.NODE_ENV = 'test';
-process.env.JWT_SECRET = 'segredo-unitario-de-teste';
+delete process.env.JWT_PRIVATE_KEY;
+delete process.env.JWT_PRIVATE_KEY_FILE;
 process.env.FRONTEND_URL = 'http://localhost:5173/';
 
-const { gerarToken, validarSegredoJwt } = await import('../../src/services/token.service.js');
+const { chavePublicaAtual, gerarToken } = await import('../../src/services/token.service.js');
 const { exigeToken, exigePerfil } = await import('../../src/middlewares/auth.middleware.js');
 const { agora, enviar, erro, wrap } = await import('../../src/utils/resposta.js');
 const { caixaDeSaida, enviarEmail, urlFrontend } = await import('../../src/config/email.js');
@@ -70,11 +71,14 @@ describe('envelope de resposta (util)', () => {
 });
 
 describe('JWT', () => {
-  it('gerarToken: HS256, 30 min, com início de sessão e emissão em milissegundos', () => {
+  it('gerarToken: RS256 com kid, 30 min, com início de sessão e emissão em milissegundos', () => {
     const antes = Date.now();
     const t = gerarToken({ idUsuario: 'u1', email: 'a@empresa.com', perfil: 'Analista' });
-    const p = jwt.verify(t, process.env.JWT_SECRET!) as Record<string, number | string>;
-    assert.equal(jwt.decode(t, { complete: true })!.header.alg, 'HS256');
+    const { kid, pem } = chavePublicaAtual();
+    const p = jwt.verify(t, pem, { algorithms: ['RS256'] }) as Record<string, number | string>;
+    const { header } = jwt.decode(t, { complete: true })!;
+    assert.equal(header.alg, 'RS256');
+    assert.equal(header.kid, kid);
     assert.equal((p.exp as number) - (p.iat as number), 30 * 60);
     assert.ok((p.emitidoEmMs as number) >= antes);
     assert.equal(p.perfil, 'Analista');
@@ -91,31 +95,6 @@ describe('JWT', () => {
   });
 });
 
-describe('validarSegredoJwt', () => {
-  const salvo = { NODE_ENV: process.env.NODE_ENV, JWT_SECRET: process.env.JWT_SECRET };
-  afterEach(() => Object.assign(process.env, salvo));
-
-  it('em produção recusa segredo ausente, curto ou de exemplo', () => {
-    process.env.NODE_ENV = 'production';
-    for (const s of ['', 'curto', 'troque-em-producao', 'baluarte-v2-dev-secret']) {
-      process.env.JWT_SECRET = s;
-      assert.throws(() => validarSegredoJwt(), /JWT_SECRET/, s || '(vazio)');
-    }
-    process.env.JWT_SECRET = 'um-segredo-de-producao-bem-longo';
-    assert.doesNotThrow(() => validarSegredoJwt());
-  });
-
-  it('fora de produção só avisa', () => {
-    process.env.NODE_ENV = 'development';
-    delete process.env.JWT_SECRET;
-    const original = console.warn;
-    let avisou = false;
-    console.warn = () => { avisou = true; };
-    try { assert.doesNotThrow(() => validarSegredoJwt()); } finally { console.warn = original; }
-    assert.ok(avisou);
-  });
-});
-
 describe('exigeToken (caminhos sem banco) e exigePerfil', () => {
   it('sem token -> 401 TOKEN_AUSENTE; token adulterado ou de outro segredo -> 401 TOKEN_INVALIDO', () => {
     const casos: [Record<string, string>, string][] = [
@@ -123,7 +102,8 @@ describe('exigeToken (caminhos sem banco) e exigePerfil', () => {
       [{ authorization: 'Bearer ' }, 'TOKEN_AUSENTE'],
       [{ authorization: 'Bearer abc.def.ghi' }, 'TOKEN_INVALIDO'],
       [{ authorization: `Bearer ${jwt.sign({ idUsuario: 'u1' }, 'outro-segredo')}` }, 'TOKEN_INVALIDO'],
-      [{ authorization: `Bearer ${jwt.sign({ idUsuario: 'u1' }, process.env.JWT_SECRET!, { expiresIn: -10 })}` }, 'TOKEN_INVALIDO'],
+      [{ authorization: `Bearer ${jwt.sign({ idUsuario: 'u1', exp: 1 }, 'outro-segredo')}` }, 'TOKEN_INVALIDO'],
+      [{ authorization: `Bearer ${gerarToken({ idUsuario: 'u1', email: 'a@empresa.com', perfil: 'Analista' }).slice(0, -4)}AAAA` }, 'TOKEN_INVALIDO'],
     ];
     for (const [h, codigo] of casos) {
       const r = resposta();

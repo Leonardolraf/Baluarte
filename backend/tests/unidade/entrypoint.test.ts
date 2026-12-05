@@ -6,7 +6,8 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createPrivateKey } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -38,7 +39,13 @@ before(() => {
   stubs = join(raiz, 'bin');
   mkdirSync(stubs);
   // `npx`/`npm` falsos: registram a linha de comando; `npm` falha se FALHAR_NPM=1.
-  writeFileSync(join(stubs, 'npx'), '#!/bin/sh\necho "npx $*" >> "$REGISTRO"\n', { mode: 0o755 });
+  // Com REGISTRO_JWT, o `npx` falso registra as variáveis do JWT que a API receberia (W07).
+  writeFileSync(
+    join(stubs, 'npx'),
+    '#!/bin/sh\necho "npx $*" >> "$REGISTRO"\n' +
+      'if [ -n "${REGISTRO_JWT:-}" ] && [ "$1" = "tsx" ]; then echo "FILE=${JWT_PRIVATE_KEY_FILE:-} SECRET=${JWT_SECRET:-}" >> "$REGISTRO_JWT"; fi\n',
+    { mode: 0o755 },
+  );
   // Com REGISTRO_AMBIENTE, o `npm` falso também registra o SENHAS_DEMO_ARQUIVO que recebeu (DT32).
   writeFileSync(
     join(stubs, 'npm'),
@@ -61,7 +68,7 @@ interface Subida { status: number | null; chamadas: string[]; stderr: string }
 function subir(dataDir: string, extra: Record<string, string> = {}): Subida {
   const registro = join(raiz, `registro-${++contador}.txt`);
   const env: Record<string, string | undefined> = { ...process.env };
-  for (const k of ['SEED_CONTRATO', 'SEED_DEMO', 'SEMEAR_PROIBIDO', 'NODE_ENV', 'JWT_SECRET', 'FALHAR_NPM']) delete env[k];
+  for (const k of ['SEED_CONTRATO', 'SEED_DEMO', 'SEMEAR_PROIBIDO', 'NODE_ENV', 'JWT_SECRET', 'JWT_PRIVATE_KEY', 'JWT_PRIVATE_KEY_FILE', 'FALHAR_NPM']) delete env[k];
   Object.assign(env, {
     DATABASE_URL,
     DATA_DIR: barra(dataDir),
@@ -105,7 +112,7 @@ describe('docker-entrypoint.sh: seeds (DT28)', { skip: SH ? false : 'sh não enc
     assert.deepEqual(seeds(subir(data, { SEED_DEMO: '1' })), []);
   });
 
-  it('SEED_DEMO=1 grava as senhas da demonstração no volume, ao lado do jwt.secret (DT32)', () => {
+  it('SEED_DEMO=1 grava as senhas da demonstração no volume, ao lado da chave do JWT (DT32)', () => {
     const data = novoData();
     const ambiente = join(raiz, `ambiente-${++contador}.txt`);
     const s = subir(data, { SEED_CONTRATO: '1', SEED_DEMO: '1', REGISTRO_AMBIENTE: barra(ambiente), SENHAS_DEMO_ARQUIVO: '/app/senhas.txt' });
@@ -116,7 +123,7 @@ describe('docker-entrypoint.sh: seeds (DT28)', { skip: SH ? false : 'sh não enc
       'run --silent seed SENHAS_DEMO_ARQUIVO=/app/senhas.txt',
       `run --silent seed:demo SENHAS_DEMO_ARQUIVO=${barra(data)}/senhas-demo.txt`,
     ]);
-    assert.ok(existsSync(join(data, 'jwt.secret')), 'o jwt.secret fica na mesma pasta');
+    assert.ok(existsSync(join(data, 'jwt-private.pem')), 'a chave do JWT fica na mesma pasta');
   });
 
   it('seed de contrato que falha derruba a subida e não grava o marcador', () => {
@@ -152,5 +159,48 @@ describe('docker-entrypoint.sh: seeds (DT28)', { skip: SH ? false : 'sh não enc
     assert.notEqual(s.status, 0);
     assert.match(s.stderr, /DATABASE_URL deve apontar para o PostgreSQL/);
     assert.deepEqual(s.chamadas, []);
+  });
+});
+
+describe('docker-entrypoint.sh: chave do JWT RS256 (W07)', { skip: SH ? false : 'sh não encontrado nesta máquina' }, () => {
+  function subirComJwt(data: string, extra: Record<string, string> = {}): { s: Subida; jwt: string } {
+    const registroJwt = join(raiz, `jwt-${++contador}.txt`);
+    const s = subir(data, { REGISTRO_JWT: barra(registroJwt), ...extra });
+    return { s, jwt: existsSync(registroJwt) ? readFileSync(registroJwt, 'utf8').trim() : '' };
+  }
+
+  it('sem chave no ambiente, gera uma RSA de 2048 bits no volume e a reaproveita na próxima subida', () => {
+    const data = novoData();
+    const primeira = subirComJwt(data);
+    assert.equal(primeira.s.status, 0, primeira.s.stderr);
+    const arquivo = join(data, 'jwt-private.pem');
+    const pem = readFileSync(arquivo, 'utf8');
+    const chave = createPrivateKey(pem);
+    assert.equal(chave.asymmetricKeyType, 'rsa');
+    assert.equal(chave.asymmetricKeyDetails?.modulusLength, 2048);
+    assert.equal(primeira.jwt, `FILE=${barra(data)}/jwt-private.pem SECRET=`);
+    assert.ok(!existsSync(join(data, 'jwt.secret')), 'não gera mais o segredo HS256');
+    if (process.platform !== 'win32') assert.equal(statSync(arquivo).mode & 0o777, 0o600);
+
+    const segunda = subirComJwt(data);
+    assert.equal(segunda.s.status, 0, segunda.s.stderr);
+    assert.equal(readFileSync(arquivo, 'utf8'), pem, 'a mesma chave: as sessões sobrevivem ao reinício');
+  });
+
+  it('com JWT_PRIVATE_KEY ou JWT_PRIVATE_KEY_FILE no ambiente, não gera nada no volume', () => {
+    for (const extra of [{ JWT_PRIVATE_KEY: 'chave-do-ambiente' }, { JWT_PRIVATE_KEY_FILE: '/run/secrets/jwt.pem' }] as Record<string, string>[]) {
+      const data = novoData();
+      const { s, jwt } = subirComJwt(data, extra);
+      assert.equal(s.status, 0, s.stderr);
+      assert.ok(!existsSync(join(data, 'jwt-private.pem')));
+      assert.equal(jwt, `FILE=${extra.JWT_PRIVATE_KEY_FILE ?? ''} SECRET=`);
+    }
+  });
+
+  it('um jwt.secret antigo do volume é repassado (só para a transição), sem sobrescrever o do ambiente', () => {
+    const data = novoData();
+    writeFileSync(join(data, 'jwt.secret'), 'segredo-antigo-do-volume');
+    assert.match(subirComJwt(data).jwt, / SECRET=segredo-antigo-do-volume$/);
+    assert.match(subirComJwt(data, { JWT_SECRET: 'do-ambiente' }).jwt, / SECRET=do-ambiente$/);
   });
 });

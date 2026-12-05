@@ -8,7 +8,7 @@ import { normalizarEmail } from '../utils/validacao.js';
 import { falhar } from '../utils/resposta.js';
 import { politicaAuditoria, registrarAuditoria } from './auditoria.service.js';
 import { avisarSenhaAlterada, emitirLinkConta, localizarLinkValido } from './linkConta.service.js';
-import { gerarToken, SESSAO_MAXIMA_MS } from './token.service.js';
+import { ALGORITMO, gerarToken, SESSAO_MAXIMA_MS } from './token.service.js';
 
 // Regras de autenticacao: login com limite de tentativas, troca e redefinicao de senha,
 // sessao (logout e renovacao) e a politica publicada.
@@ -155,7 +155,7 @@ export async function politicaSeguranca() {
     politicaSenha: { ...POLITICA_SENHA },
     // expiracaoMinutos: sem uso por esse tempo, a sessao expira (o frontend renova
     // enquanto ha uso); nenhuma sessao passa de sessaoMaximaHoras desde o login.
-    sessao: { algoritmoToken: 'JWT HS256', expiracaoMinutos: 30, sessaoMaximaHoras: 8, limiteTentativasLogin: LOGIN_MAX_FALHAS, doisFatores: false },
+    sessao: { algoritmoToken: `JWT ${ALGORITMO}`, expiracaoMinutos: 30, sessaoMaximaHoras: 8, limiteTentativasLogin: LOGIN_MAX_FALHAS, doisFatores: false },
     // B29: retencao de 12 meses; `logImutavel` so com a trava do banco de fato ativa.
     auditoria: await politicaAuditoria(),
   };

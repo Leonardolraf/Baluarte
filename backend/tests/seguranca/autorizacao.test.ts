@@ -6,6 +6,9 @@
 //  - Tokens forjados/adulterados: sem token, "Bearer " vazio, esquema não-Bearer,
 //    assinatura de outro segredo, alg=none, payload editado, exp no passado,
 //    idUsuario apontando para conta inexistente.
+//  - RS256 (W07): HS256 assinado com a chave PÚBLICA como segredo (confusão de algoritmo),
+//    alg=none com kid válido, kid desconhecido ou ausente, outro algoritmo assimétrico com a
+//    chave certa, HS256 antigo fora da janela de transição; dentro dela, só o JWT_SECRET vale.
 //  - Escalada vertical/horizontal: Colaborador nas rotas de operador/admin,
 //    Analista nas rotas de admin, Colaborador forjando perfil "Administrador" no JWT
 //    (o servidor relê o perfil do banco), criação de Administrador por não-admin.
@@ -16,8 +19,12 @@
 //  - Proteções: não inativar/excluir a própria conta; não rebaixar o último admin.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHmac, createPublicKey, generateKeyPairSync } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import {
+  assinarComoServidor,
+  chavePrivadaDeTeste,
+  chavePublicaDeTestePem,
   prepararBanco,
   iniciarServidor,
   encerrarServidor,
@@ -36,14 +43,22 @@ prepararBanco(import.meta.url);
 const { app } = await import('../../src/app.js');
 const { prisma } = await import('../../src/config/db.js');
 
-// prepararBanco já apontou JWT_SECRET para o segredo de teste — é o mesmo que o
+// prepararBanco já apontou JWT_PRIVATE_KEY para a chave de teste — é a mesma que o
 // servidor usa, então conseguimos forjar tokens "bem assinados" e provar que a
 // assinatura válida NÃO basta (o servidor ainda relê perfil/status do banco).
-const SEGREDO = process.env.JWT_SECRET as string;
+const forjar = assinarComoServidor;
+const { kidDe } = await import('../../src/services/token.service.js');
+const KID = kidDe(createPublicKey(chavePrivadaDeTeste()));
+const SEGREDO_HS256_ANTIGO = process.env.JWT_SECRET as string;
 
-function forjar(payload: Record<string, unknown>, opts: jwt.SignOptions = { expiresIn: '30m' }): string {
-  return jwt.sign(payload, SEGREDO, opts);
+/** Monta um JWT à mão (cabeçalho e assinatura livres), sem a validação da biblioteca. */
+function montar(header: Record<string, unknown>, payload: Record<string, unknown>, assinar: (dados: string) => string): string {
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const dados = `${b64(header)}.${b64(payload)}`;
+  return `${dados}.${assinar(dados)}`;
 }
+const hmac = (segredo: string) => (dados: string) => createHmac('sha256', segredo).update(dados).digest('base64url');
+const agora = () => Math.floor(Date.now() / 1000);
 
 let admin: string;
 let analista: string;
@@ -122,6 +137,104 @@ describe('tokens forjados e adulterados → 401', () => {
     esperaErro(await chamar('GET', '/me', { token: fantasma }), 401, 'USUARIO_REMOVIDO');
     // Nem mesmo com perfil "Administrador" no token o fantasma alcança rota de admin.
     esperaErro(await chamar('GET', '/usuarios', { token: fantasma }), 401, 'USUARIO_REMOVIDO');
+  });
+});
+
+// -----------------------------------------------------------------------------
+describe('RS256 com algoritmo e kid fixados (W07) → 401', () => {
+  const adminPayload = () => ({ idUsuario: 'u-000', email: ADMIN.email, perfil: 'Administrador', iat: agora(), exp: agora() + 600 });
+
+  it('o login emite RS256 com o kid da chave do servidor', async () => {
+    const token = await login(ADMIN.email, ADMIN.senha);
+    const { header } = jwt.decode(token, { complete: true })!;
+    assert.equal(header.alg, 'RS256');
+    assert.equal(header.kid, KID);
+    assert.equal((await chamar('GET', '/me', { token })).status, 200);
+  });
+
+  it('HS256 assinado com a chave PÚBLICA como segredo (confusão de algoritmo) → TOKEN_INVALIDO', async () => {
+    const publica = chavePublicaDeTestePem();
+    for (const segredo of [publica, publica.trim()]) {
+      for (const header of [{ alg: 'HS256', typ: 'JWT', kid: KID }, { alg: 'HS256', typ: 'JWT' }]) {
+        const confuso = montar(header, adminPayload(), hmac(segredo));
+        esperaErro(await chamar('GET', '/me', { token: confuso }), 401, 'TOKEN_INVALIDO');
+        esperaErro(await chamar('GET', '/usuarios', { token: confuso }), 401, 'TOKEN_INVALIDO');
+      }
+    }
+  });
+
+  it('alg=none com o kid verdadeiro, com e sem assinatura → TOKEN_INVALIDO', async () => {
+    for (const alg of ['none', 'None', 'NONE']) {
+      const semAssinatura = montar({ alg, typ: 'JWT', kid: KID }, adminPayload(), () => '');
+      esperaErro(await chamar('GET', '/me', { token: semAssinatura }), 401, 'TOKEN_INVALIDO');
+    }
+    const valido = forjar({ idUsuario: 'u-000', email: ADMIN.email, perfil: 'Administrador' });
+    const [, p, s] = valido.split('.');
+    const trocado = `${Buffer.from(JSON.stringify({ alg: 'none', kid: KID })).toString('base64url')}.${p}.${s}`;
+    esperaErro(await chamar('GET', '/me', { token: trocado }), 401, 'TOKEN_INVALIDO');
+  });
+
+  it('kid desconhecido ou ausente → TOKEN_INVALIDO, mesmo com a assinatura da chave certa', async () => {
+    const payload = { idUsuario: 'u-000', email: ADMIN.email, perfil: 'Administrador' };
+    const kidErrado = jwt.sign(payload, chavePrivadaDeTeste(), { algorithm: 'RS256', keyid: 'chave-que-nao-existe', expiresIn: '30m' });
+    const semKid = jwt.sign(payload, chavePrivadaDeTeste(), { algorithm: 'RS256', expiresIn: '30m' });
+    const { privateKey: doAtacante, publicKey: publicaDoAtacante } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const outraChave = jwt.sign(payload, doAtacante, { algorithm: 'RS256', keyid: kidDe(publicaDoAtacante), expiresIn: '30m' });
+    const outraChaveKidCerto = jwt.sign(payload, doAtacante, { algorithm: 'RS256', keyid: KID, expiresIn: '30m' });
+    for (const token of [kidErrado, semKid, outraChave, outraChaveKidCerto]) {
+      esperaErro(await chamar('GET', '/me', { token }), 401, 'TOKEN_INVALIDO');
+    }
+  });
+
+  it('outro algoritmo assimétrico com a chave e o kid certos (RS512, PS256) → TOKEN_INVALIDO', async () => {
+    const payload = { idUsuario: 'u-000', email: ADMIN.email, perfil: 'Administrador' };
+    for (const algorithm of ['RS512', 'PS256'] as const) {
+      const token = jwt.sign(payload, chavePrivadaDeTeste(), { algorithm, keyid: KID, expiresIn: '30m' });
+      esperaErro(await chamar('GET', '/me', { token }), 401, 'TOKEN_INVALIDO');
+    }
+  });
+
+  it('HS256 com o JWT_SECRET antigo e a transição desligada (padrão) → TOKEN_INVALIDO', async () => {
+    const antigo = jwt.sign({ idUsuario: 'u-000', email: ADMIN.email, perfil: 'Administrador' }, SEGREDO_HS256_ANTIGO, { expiresIn: '30m' });
+    esperaErro(await chamar('GET', '/me', { token: antigo }), 401, 'TOKEN_INVALIDO');
+  });
+});
+
+describe('transição do HS256 (JWT_HS256_ACEITAR_ATE)', () => {
+  const comPrazo = async (prazo: string, corpo: () => Promise<void>) => {
+    process.env.JWT_HS256_ACEITAR_ATE = prazo;
+    try { await corpo(); } finally { delete process.env.JWT_HS256_ACEITAR_ATE; }
+  };
+  const futuro = () => new Date(Date.now() + 60 * 60 * 1000).toISOString();
+
+  it('dentro do prazo, o token HS256 antigo (assinado com o JWT_SECRET) ainda vale', async () => {
+    const antigo = jwt.sign({ idUsuario: 'u-000', email: ADMIN.email, perfil: 'Administrador' }, SEGREDO_HS256_ANTIGO, { expiresIn: '30m' });
+    await comPrazo(futuro(), async () => {
+      assert.equal((await chamar('GET', '/me', { token: antigo })).status, 200);
+      // Renovar troca o token antigo por um RS256: a sessão migra sem novo login.
+      const r = await chamar('POST', '/auth/renovar', { token: antigo });
+      assert.equal(r.status, 200);
+      assert.equal(jwt.decode(r.body.dados.token, { complete: true })!.header.alg, 'RS256');
+    });
+  });
+
+  it('dentro do prazo, HS256 com a chave pública ou outro segredo continua recusado', async () => {
+    const payload = { idUsuario: 'u-000', email: ADMIN.email, perfil: 'Administrador', iat: agora(), exp: agora() + 600 };
+    await comPrazo(futuro(), async () => {
+      for (const segredo of [chavePublicaDeTestePem(), 'segredo-do-atacante']) {
+        const token = montar({ alg: 'HS256', typ: 'JWT' }, payload, hmac(segredo));
+        esperaErro(await chamar('GET', '/me', { token }), 401, 'TOKEN_INVALIDO');
+      }
+    });
+  });
+
+  it('prazo vencido ou data inválida → o HS256 antigo é recusado', async () => {
+    const antigo = jwt.sign({ idUsuario: 'u-000', email: ADMIN.email, perfil: 'Administrador' }, SEGREDO_HS256_ANTIGO, { expiresIn: '30m' });
+    for (const prazo of [new Date(Date.now() - 1000).toISOString(), 'amanhã']) {
+      await comPrazo(prazo, async () => {
+        esperaErro(await chamar('GET', '/me', { token: antigo }), 401, 'TOKEN_INVALIDO');
+      });
+    }
   });
 });
 
