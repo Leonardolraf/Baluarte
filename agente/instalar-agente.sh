@@ -17,6 +17,9 @@
 #                            duas, a pergunta no terminal (sem eco). Nunca passe o segredo como
 #                            argumento: ele apareceria na lista de processos e no histórico
 #   --pacote ARQUIVO.deb     usa um .deb já baixado (o SHA-256 é conferido do mesmo jeito)
+#   --regras PASTA           pasta com as regras YARA do Baluarte (baluarte_*.yar). Padrão:
+#                            agente/regras-yara ou, no repositório, antivirus/regras. Sem regras, a
+#                            procura de malware por YARA (W02) fica desligada nesta estação
 #   --sem-servico            não liga o serviço do systemd (contêiner, validação); só mostra o comando
 #   -h, --help               esta ajuda
 #
@@ -24,6 +27,8 @@
 #   /etc/osquery/osquery.flags       flags (sem segredo), a partir de agente/osquery.flags.modelo
 #   /etc/osquery/baluarte.secret     segredo, dono root, permissão 600
 #   /etc/osquery/baluarte-ca.crt     CA local (só com --ca)
+#   /etc/osquery/baluarte-yara.yar   regras YARA do Baluarte juntas (W02; o osquery 5.23 só lê regra
+#                                    de arquivo), dono root, permissão 644
 #   serviço osqueryd (systemd), habilitado na inicialização
 # Rodar de novo atualiza as flags, a CA e o segredo e reinicia o serviço. Para remover:
 # agente/desinstalar-agente.sh.
@@ -36,6 +41,8 @@ ETC=/etc/osquery
 FLAGS="$ETC/osquery.flags"
 SEGREDO_ARQ="$ETC/baluarte.secret"
 CA_DESTINO="$ETC/baluarte-ca.crt"
+# W02: o servidor aponta a consulta YARA para este caminho (ARQUIVO_REGRAS_YARA no backend).
+REGRAS_DESTINO="$ETC/baluarte-yara.yar"
 CA_PACOTE=/opt/osquery/share/osquery/certs/certs.pem
 TAMANHO_MINIMO_SEGREDO=16
 
@@ -46,6 +53,7 @@ SERVIDOR=
 CA=
 SEGREDO_ENTRADA=
 PACOTE=
+REGRAS=
 SEM_SERVICO=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -53,8 +61,9 @@ while [ $# -gt 0 ]; do
     --ca) [ $# -ge 2 ] || falhar "--ca precisa de um arquivo"; CA=$2; shift 2 ;;
     --segredo-arquivo) [ $# -ge 2 ] || falhar "--segredo-arquivo precisa de um arquivo"; SEGREDO_ENTRADA=$2; shift 2 ;;
     --pacote) [ $# -ge 2 ] || falhar "--pacote precisa de um arquivo"; PACOTE=$2; shift 2 ;;
+    --regras) [ $# -ge 2 ] || falhar "--regras precisa de uma pasta"; REGRAS=$2; shift 2 ;;
     --sem-servico) SEM_SERVICO=1; shift ;;
-    -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
     *) falhar "opção desconhecida: $1 (use --help)" ;;
   esac
 done
@@ -82,6 +91,19 @@ esac
 [ -n "$VERSAO" ] && [ ${#SHA_ESPERADO} = 64 ] || falhar "versão ou SHA-256 ausente em $VERSOES."
 NOME_DEB="osquery_${VERSAO}-1.linux_${ARQ}.deb"
 URL="https://github.com/osquery/osquery/releases/download/${VERSAO}/${NOME_DEB}"
+
+# Regras YARA (W02): pasta informada, a do pacote do agente ou a do repositório.
+if [ -z "$REGRAS" ]; then
+  for candidata in "$DIR/regras-yara" "$DIR/../antivirus/regras"; do
+    if [ -d "$candidata" ]; then REGRAS=$candidata; break; fi
+  done
+fi
+ARQS_REGRAS=
+if [ -n "$REGRAS" ]; then
+  [ -d "$REGRAS" ] || falhar "pasta de regras não encontrada: $REGRAS"
+  ARQS_REGRAS=$(find "$REGRAS" -maxdepth 1 -type f -name 'baluarte_*.yar' | LC_ALL=C sort)
+  [ -n "$ARQS_REGRAS" ] || falhar "nenhuma regra baluarte_*.yar em $REGRAS"
+fi
 
 if [ -n "$CA" ]; then
   [ -r "$CA" ] || falhar "CA não encontrada: $CA"
@@ -165,6 +187,19 @@ if [ -n "$CA" ]; then
 else
   [ -r "$CA_PACOTE" ] || falhar "sem --ca e sem o pacote de autoridades do osquery em $CA_PACOTE."
   CA_FLAG=$CA_PACOTE
+fi
+
+# Regras YARA juntas num arquivo só (W02). Sem regras, o arquivo antigo sai: o servidor percebe
+# pela sentinela que a procura YARA não rodou e não marca nada como fora da coleta.
+if [ -n "$ARQS_REGRAS" ]; then
+  printf '%s\n' "$ARQS_REGRAS" | while IFS= read -r arq; do cat "$arq"; printf '\n'; done > "$REGRAS_DESTINO.novo"
+  chmod 644 "$REGRAS_DESTINO.novo"
+  chown root:root "$REGRAS_DESTINO.novo"
+  mv -f "$REGRAS_DESTINO.novo" "$REGRAS_DESTINO"
+  info "regras YARA do Baluarte em $REGRAS_DESTINO ($(echo "$ARQS_REGRAS" | wc -l | tr -d ' ') arquivo(s) de $REGRAS)"
+else
+  rm -f "$REGRAS_DESTINO"
+  info "AVISO: sem as regras YARA do Baluarte (--regras): a procura de malware por YARA fica desligada nesta estação; a por SHA-256 segue."
 fi
 
 sed -e "s|__SERVIDOR__|$SERVIDOR|g" -e "s|__CA__|$CA_FLAG|g" -e "s|__SEGREDO__|$SEGREDO_ARQ|g" "$MODELO" > "$FLAGS.novo"

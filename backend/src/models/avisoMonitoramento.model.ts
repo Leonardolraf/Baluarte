@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import type { MonitoringAcknowledgement } from '@prisma/client';
 import { z } from 'zod';
 import { regra, regrasDePaginacao, seVeio } from '../utils/esquemas.js';
-import { INTERVALO_PRODUCAO_S, SPLAY_PERCENTUAL, intervaloDaCategoriaNoBase, type CategoriaQuery } from './agente.model.js';
+import {
+  INTERVALO_PRODUCAO_S,
+  SPLAY_PERCENTUAL,
+  TAMANHO_MAXIMO_ARQUIVO_MALWARE,
+  intervaloDaCategoriaNoBase,
+  type CategoriaQuery,
+} from './agente.model.js';
 
 // Model do aviso de monitoramento da estacao (B18, RNF-006, LGPD): o texto que explica ao
 // colaborador o que o agente osquery coleta, a versao desse texto e as regras zod das rotas
@@ -19,7 +25,10 @@ import { INTERVALO_PRODUCAO_S, SPLAY_PERCENTUAL, intervaloDaCategoriaNoBase, typ
 // palavra por palavra das 9 secoes, sem parafrase; as frequencias das 3 frases da secao 2 saem de
 // frequenciaEmProducao() e a variacao "em ate cerca de 10%" sai de SPLAY_PERCENTUAL (o mesmo
 // valor entregue ao agente como schedule_splay_percent). Historico: 2026-10-08 rascunho publicado na demo; 2026-10-10 texto
-// aprovado em 10/10; 2026-10-19 texto atual.
+// aprovado em 10/10; 2026-10-19 texto aprovado pelo Leo; 2026-12-04 RASCUNHO do W02 (procura de
+// malware nas pastas de risco): o texto de 19/10 com o item "Arquivos maliciosos em pastas de
+// risco" na secao 2 e os ajustes que ele exige nas secoes 1, 3, 4 e 6. Ainda NAO aprovado: so o
+// Leo aprova texto de LGPD (AVISO_RASCUNHO = true ate la).
 //
 // AO TROCAR O TEXTO (checklist): (1) VERSAO_AVISO nova (a ciencia e por versao: todos voltam a
 // ser barrados pelo gate ate ler e registrar de novo); (2) HASH_TEXTO_AVISO novo (o teste
@@ -34,16 +43,18 @@ import { INTERVALO_PRODUCAO_S, SPLAY_PERCENTUAL, intervaloDaCategoriaNoBase, typ
 // teste tests/aviso-monitoramento.test.ts le a configuracao entregue ao osquery e falha se
 // aparecer consulta fora de programas, sistema operacional e portas. A frequencia de cada
 // categoria nao e digitada: sai de INTERVALO_PRODUCAO_S e FATOR_INTERVALO (B08), pela mesma
-// conta da configuracao, e o teste a confere contra a configuracao de producao.
+// conta da configuracao, e o teste a confere contra a configuracao de producao. Desde o W02 tambem
+// a categoria "arquivos" (yara, file e hash, so nas pastas de risco do catalogo PASTAS_RISCO).
 
 /** Registro de ciencia como esta no banco (tabela MonitoringAcknowledgement). */
 export type CienciaMonitoramento = MonitoringAcknowledgement;
 
 /**
  * Versao do texto em vigor. Mudou o texto, mudou a versao (a ciencia antiga nao vale para a nova).
- * 2026-10-08 rascunho da demo; 2026-10-10 texto aprovado em 10/10; 2026-10-19 texto do Leo.
+ * 2026-10-08 rascunho da demo; 2026-10-10 texto aprovado em 10/10; 2026-10-19 texto do Leo;
+ * 2026-12-04 rascunho do W02 (malware nas pastas de risco), aguardando a aprovacao do Leo.
  */
-export const VERSAO_AVISO = '2026-10-19';
+export const VERSAO_AVISO = '2026-12-04';
 
 /**
  * SHA-256 do texto servido nesta versao (serializarTextoAviso(TEXTO_AVISO)). Fecha por
@@ -51,10 +62,13 @@ export const VERSAO_AVISO = '2026-10-19';
  * frequencia, que sai do agendamento da coleta), tests/unidade/hash-aviso.test.ts falha ate
  * VERSAO_AVISO e esta constante serem atualizadas juntas.
  */
-export const HASH_TEXTO_AVISO = 'dc9d242825beb17e787532316e066d383e43d71ab6ef9db87f83a6b576567e5b';
+export const HASH_TEXTO_AVISO = '39cc606909362effcb41998322cd93ecef60243b220fe66aeef0f3016615d5dc';
 
-/** O texto em vigor ainda nao foi aprovado? false: texto de 19/10/2026 entregue pelo Leo. */
-export const AVISO_RASCUNHO = false;
+/**
+ * O texto em vigor ainda nao foi aprovado? true: o texto de 2026-12-04 (W02) e rascunho. So o Leo
+ * aprova texto de LGPD; com a aprovacao, false (o texto nao muda, entao a versao tambem nao).
+ */
+export const AVISO_RASCUNHO = true;
 
 /** Secao do aviso: paragrafos, a lista de itens (quando ha) e observacoes depois da lista. */
 export interface SecaoAviso {
@@ -94,7 +108,7 @@ export const TEXTO_AVISO: TextoAviso = {
       paragrafos: [
         'O Baluarte é uma plataforma de cibersegurança utilizada para identificar vulnerabilidades, acompanhar riscos tecnológicos e contribuir para a proteção dos sistemas e das informações da organização.',
         'Para auxiliar nessa proteção, a empresa poderá utilizar um agente de monitoramento técnico denominado osquery, instalado nas estações de trabalho corporativas. Esse agente realiza verificações periódicas e encaminha ao Baluarte informações técnicas sobre os equipamentos monitorados.',
-        'O monitoramento tem finalidade preventiva e busca identificar programas desatualizados, possíveis falhas de segurança, serviços de rede expostos e outras condições que possam representar riscos ao ambiente tecnológico da organização.',
+        'O monitoramento tem finalidade preventiva e busca identificar programas desatualizados, possíveis falhas de segurança, serviços de rede expostos, arquivos maliciosos em pastas de risco e outras condições que possam representar riscos ao ambiente tecnológico da organização.',
         'Este aviso apresenta, de maneira clara e transparente, quais informações são coletadas, como são utilizadas, quem poderá acessá-las e quais são os direitos dos colaboradores em relação ao tratamento de seus dados.',
       ],
       itens: [],
@@ -111,6 +125,7 @@ export const TEXTO_AVISO: TextoAviso = {
         `Programas instalados: nome, versão e a identificação de origem de cada software — o fornecedor, o mantenedor do pacote ou o identificador do aplicativo, conforme o sistema operacional do equipamento. Em sistemas baseados em Debian, também é coletado o pacote de origem (nome e, quando diferente, versão). A coleta ocorre a cada ${frequenciaEmProducao('programas')}.`,
         `Sistema operacional: nome, versão, número de compilação (build) e plataforma do sistema operacional utilizado. A verificação ocorre a cada ${frequenciaEmProducao('sistema')}.`,
         `Portas de rede: as portas abertas, o protocolo e o endereço de escuta, e o nome do processo associado a cada uma — apenas o nome do processo, sem o caminho do arquivo nem a linha de comando —, permitindo identificar serviços potencialmente expostos. A verificação ocorre a cada ${frequenciaEmProducao('portas')}.`,
+        `Arquivos maliciosos em pastas de risco: o agente verifica, na própria estação de trabalho, os arquivos das pastas de downloads e de arquivos temporários — nunca o disco inteiro —, comparando-os com as regras de detecção do Baluarte (regras YARA) e com a lista de impressões digitais (SHA-256) de arquivos já identificados como maliciosos pela organização. Arquivos maiores que ${TAMANHO_MAXIMO_ARQUIVO_MALWARE / (1024 * 1024)} MB não são verificados. O conteúdo dos arquivos não é enviado ao Baluarte: somente quando há detecção são transmitidos o caminho do arquivo, a sua impressão digital (SHA-256) e o nome da regra que o identificou. A verificação ocorre a cada ${frequenciaEmProducao('arquivos')}.`,
         'Identificação do equipamento: nome da estação de trabalho e identificador técnico utilizado para distinguir o dispositivo dentro da plataforma.',
         'Informações de comunicação: data e horário do último contato realizado entre o agente e o Baluarte, utilizados para acompanhar a conectividade do equipamento.',
       ],
@@ -127,7 +142,7 @@ export const TEXTO_AVISO: TextoAviso = {
         'O agente, na configuração prevista para o Baluarte, não realiza a leitura, captura ou transmissão de:',
       ],
       itens: [
-        'Arquivos pessoais ou documentos armazenados no computador;',
+        'Arquivos pessoais ou documentos armazenados no computador, fora da verificação de arquivos maliciosos descrita na seção 2, que ocorre na própria estação e não transmite o conteúdo dos arquivos;',
         'Conteúdo de e-mails ou mensagens particulares;',
         'Histórico de navegação na internet;',
         'Senhas ou informações digitadas no teclado;',
@@ -144,7 +159,7 @@ export const TEXTO_AVISO: TextoAviso = {
       titulo: '4. Para quais finalidades os dados são utilizados?',
       paragrafos: [
         'As informações coletadas são utilizadas exclusivamente para finalidades relacionadas à segurança da informação e à proteção do ambiente tecnológico da organização.',
-        'Entre essas finalidades estão a identificação de softwares com vulnerabilidades conhecidas, a detecção de serviços de rede potencialmente expostos, o acompanhamento das condições de segurança dos equipamentos e o apoio à definição de medidas preventivas e corretivas.',
+        'Entre essas finalidades estão a identificação de softwares com vulnerabilidades conhecidas, a detecção de serviços de rede potencialmente expostos, a detecção de arquivos maliciosos nas pastas de risco das estações, o acompanhamento das condições de segurança dos equipamentos e o apoio à definição de medidas preventivas e corretivas.',
         'O Baluarte permite relacionar as informações do inventário técnico a referências públicas de vulnerabilidades, auxiliando a equipe de segurança na identificação de riscos e na priorização das correções necessárias.',
         'As informações coletadas não se destinam à avaliação de desempenho profissional, ao controle de produtividade ou à análise de atividades pessoais dos colaboradores.',
       ],
@@ -171,6 +186,7 @@ export const TEXTO_AVISO: TextoAviso = {
       paragrafos: [
         'O Baluarte mantém o inventário técnico mais recente de cada estação monitorada. A cada nova coleta, as informações correspondentes são atualizadas, substituindo os dados anteriores do inventário.',
         'As vulnerabilidades identificadas a partir dessas informações geram registros de segurança, denominados achados, que são conservados para acompanhamento e histórico. Quando tratados, os achados passam a constar como resolvidos ou como risco aceito; eles não são excluídos automaticamente pela plataforma.',
+        'Os arquivos maliciosos detectados nas estações também geram registros de segurança, com o caminho do arquivo, a sua impressão digital (SHA-256) e a regra de detecção. Quando um arquivo deixa de aparecer nas verificações, o registro é mantido e passa a constar como não encontrado na última coleta.',
         'Os registros de ciência deste aviso são tratados separadamente do inventário técnico, para permitir a comprovação de que o colaborador recebeu as informações relativas ao monitoramento.',
         'Os dados deverão ser conservados somente pelo período necessário às finalidades informadas e às obrigações legais aplicáveis, observados os critérios de retenção da organização.',
       ],

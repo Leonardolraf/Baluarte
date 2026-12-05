@@ -426,6 +426,12 @@ function stationView(station: MockStation, nowMs: number = Date.now()): StationD
     verifiedAt: station.verifiedAt ?? null,
     findingsTotal: station.findingsTotal ?? 0,
     findingsOpen: station.findingsOpen ?? 0,
+    // W02: as ativas primeiro, depois a mais recente (como o servidor).
+    threats: [...(station.threats ?? [])].sort(
+      (a, b) => Number(b.active) - Number(a.active) || b.lastSeenAt.localeCompare(a.lastSeenAt),
+    ),
+    threatsTotal: (station.threats ?? []).length,
+    activeThreats: (station.threats ?? []).filter((t) => t.active).length,
   };
 }
 
@@ -2258,6 +2264,8 @@ export const mockApi: BaluarteApi = {
           delete view.offlineAfterSec;
           delete view.findingsTotal;
           delete view.findingsOpen;
+          delete view.threats;
+          delete view.threatsTotal;
           return view as Station;
         });
       const online = items.filter((s) => s.status === 'online').length;

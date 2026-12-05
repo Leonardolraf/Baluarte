@@ -1,6 +1,6 @@
 ﻿TERMOS DE USO DO AGENTE BALUARTE
 
-Versão do texto: 2026-10-21
+Versão do texto: 2026-12-04 (rascunho, aguardando aprovação)
 Aplica-se à instalação do agente de monitoramento técnico nesta estação de trabalho.
 
 
@@ -18,6 +18,12 @@ organização, por conexão cifrada (TLS), com finalidade preventiva de seguran�
 - Sistema operacional: nome, versão, número de compilação (build) e plataforma.
 - Portas de rede em escuta: a porta, o protocolo, o endereço de escuta e o nome do processo
   associado - apenas o nome, sem o caminho do arquivo nem a linha de comando.
+- Arquivos maliciosos em pastas de risco: o agente verifica, na própria estação, os arquivos
+  das pastas de downloads e de arquivos temporários (nunca o disco inteiro), comparando-os com
+  as regras de detecção do Baluarte (regras YARA, gravadas nesta estação pelo instalador) e
+  com impressões digitais (SHA-256) de arquivos já identificados como maliciosos. Arquivos
+  maiores que 50 MB não são verificados. O conteúdo dos arquivos não é enviado: só quando há
+  detecção saem o caminho do arquivo, a impressão digital e o nome da regra.
 - Identificação do equipamento: nome da estação e identificador técnico do dispositivo.
 - Informações de comunicação: data e hora do último contato entre o agente e o servidor.
 
@@ -29,7 +35,8 @@ definidas pelo servidor e podem ser consultadas no aviso de monitoramento da pla
 
 O agente, na configuração prevista para o Baluarte, não lê, captura nem transmite:
 
-- Arquivos pessoais ou documentos armazenados no computador;
+- Arquivos pessoais ou documentos armazenados no computador, fora da verificação de arquivos
+  maliciosos descrita no item 2, que ocorre na própria estação e não transmite o conteúdo;
 - Conteúdo de e-mails ou mensagens particulares;
 - Histórico de navegação na internet;
 - Senhas ou informações digitadas no teclado;

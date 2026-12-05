@@ -24,6 +24,10 @@ prepararBanco(import.meta.url);
 
 const SEGREDO = randomBytes(24).toString('hex');
 process.env.OSQUERY_ENROLL_SECRET = SEGREDO;
+// W02: um SHA-256 conhecido para a consulta por hash ser agendada (o banco do teste não tem ameaça).
+const HASH_CONHECIDO = 'a'.repeat(64);
+process.env.AGENTE_MALWARE_HASHES = HASH_CONHECIDO;
+delete process.env.AGENTE_MALWARE_PASTAS;
 
 const { app } = await import('../src/app.js');
 const { prisma } = await import('../src/config/db.js');
@@ -89,8 +93,9 @@ describe('GET /monitoramento/aviso', () => {
       assert.equal(r.status, 200, JSON.stringify(r.body));
       const d = r.body.dados;
       assert.equal(d.versao, VERSAO_AVISO);
-      // Texto do Leo de 19/10/2026: não é rascunho.
-      assert.equal(d.rascunho, false);
+      // W02 (2026-12-04): texto ainda em rascunho, aguardando a aprovação do Leo.
+      assert.equal(d.rascunho, AVISO_RASCUNHO);
+      assert.equal(d.rascunho, true);
       assert.equal(d.titulo, TEXTO_AVISO.titulo);
       assert.equal(d.introducao, TEXTO_AVISO.introducao);
       assert.deepEqual(d.secoes, TEXTO_AVISO.secoes);
@@ -105,7 +110,7 @@ describe('GET /monitoramento/aviso', () => {
     const texto = JSON.stringify(r.body.dados);
     assert.match(texto, /artigo 7º, inciso IX/);
     assert.match(texto, /artigo 46/);
-    for (const termo of ['Programas instalados', 'Sistema operacional', 'Portas de rede', 'O Colaborador não possui permissão', 'inventário técnico mais recente', 'encarregado pelo tratamento de dados pessoais'])
+    for (const termo of ['Programas instalados', 'Sistema operacional', 'Portas de rede', 'Arquivos maliciosos em pastas de risco', 'nunca o disco inteiro', 'O conteúdo dos arquivos não é enviado ao Baluarte', 'O Colaborador não possui permissão', 'inventário técnico mais recente', 'encarregado pelo tratamento de dados pessoais'])
       assert.ok(texto.includes(termo), `o texto não fala de "${termo}"`);
     for (const naoColetado of ['Arquivos pessoais ou documentos', 'e-mails', 'Histórico de navegação', 'teclado', 'Capturas de tela', 'localização'])
       assert.ok(texto.includes(naoColetado), `o texto não diz que não coleta "${naoColetado}"`);
@@ -123,9 +128,9 @@ describe('GET /monitoramento/aviso', () => {
     assert.ok(texto.includes('uma nova confirmação de ciência será solicitada'));
   });
 
-  it('a versão em vigor é a do texto do Leo de 19/10/2026 (2026-10-19), não as anteriores (2026-10-08 e 2026-10-10)', () => {
-    assert.equal(VERSAO_AVISO, '2026-10-19');
-    assert.equal(AVISO_RASCUNHO, false);
+  it('a versão em vigor é o rascunho do W02 (2026-12-04), ainda não aprovado; a de 19/10 deixou de valer', () => {
+    assert.equal(VERSAO_AVISO, '2026-12-04');
+    assert.equal(AVISO_RASCUNHO, true);
   });
 });
 
@@ -359,7 +364,32 @@ describe('exclusão de usuário', () => {
 // propósito (não vem do código): incluir uma consulta nova exige mudar o teste E o aviso.
 
 /** Tabelas do osquery que o aviso cobre. */
-const TABELAS_PERMITIDAS = new Set(['programs', 'deb_packages', 'rpm_packages', 'apps', 'os_version', 'listening_ports', 'processes']);
+const TABELAS_PERMITIDAS = new Set(['programs', 'deb_packages', 'rpm_packages', 'apps', 'os_version', 'listening_ports', 'processes', 'file', 'yara', 'hash']);
+/**
+ * W02: `file`, `yara` e `hash` só na procura de malware, só nas pastas de risco que o aviso cita
+ * (downloads e temporários; a lista é deste teste, não do código) e só com caminho, SHA-256 e
+ * regra saindo da estação, e só o que casou (`y.count > 0` ou `h.sha256 IN (...)`).
+ */
+const TABELAS_ARQUIVOS = new Set(['file', 'yara', 'hash']);
+const PASTAS_DO_AVISO = new Set([
+  'c:\\users\\%\\downloads\\%%',
+  '/home/%/downloads/%%',
+  '/root/downloads/%%',
+  '/users/%/downloads/%%',
+  'c:\\users\\%\\appdata\\local\\temp\\%%',
+  'c:\\windows\\temp\\%%',
+  '/tmp/%%',
+  '/var/tmp/%%',
+  '/private/tmp/%%',
+  '/private/var/tmp/%%',
+]);
+const COLUNAS_ARQUIVOS = new Set(['f.path as caminho', 'h.sha256 as sha256', 'y.matches as regras']);
+/** Arquivos de regras YARA que o instalador do agente grava (minúsculas, como a consulta é comparada). */
+const ARQUIVOS_DE_REGRAS = new Set([
+  'c:\\program files\\osquery\\baluarte-yara.yar',
+  '/etc/osquery/baluarte-yara.yar',
+  '/var/osquery/baluarte-yara.yar',
+]);
 /** De `processes` só sai o nome do processo dono da porta (pid só para ligar as tabelas). */
 const COLUNAS_PROCESSES = { selecionadas: new Set(['name']), ligacao: new Set(['pid']) };
 const OPCOES_PERMITIDAS = new Set(['schedule_splay_percent']);
@@ -377,7 +407,7 @@ function tabelasDaQuery(sql: string): { tabela: string; apelido: string | null }
   return tabelas;
 }
 
-describe('a coleta se limita a programas, sistema e portas (o aviso e o código não divergem)', () => {
+describe('a coleta se limita a programas, sistema, portas e malware nas pastas de risco (o aviso e o código não divergem)', () => {
   let config: Record<string, any>;
 
   before(async () => {
@@ -390,7 +420,7 @@ describe('a coleta se limita a programas, sistema e portas (o aviso e o código 
     config = r.body;
   });
 
-  it('só agenda queries (sem packs, file_paths, decorators, events, yara...) e só a opção de espalhar a execução', () => {
+  it('só agenda queries (sem packs, file_paths, decorators, events, configuração yara...) e só a opção de espalhar a execução', () => {
     assert.deepEqual(Object.keys(config).sort(), ['node_invalid', 'options', 'schedule']);
     for (const opcao of Object.keys(config.options)) assert.ok(OPCOES_PERMITIDAS.has(opcao), `opção não coberta pelo aviso: ${opcao}`);
     assert.ok(Object.keys(config.schedule).length > 0);
@@ -401,7 +431,8 @@ describe('a coleta se limita a programas, sistema e portas (o aviso e o código 
   it('toda query lê só tabelas permitidas e nunca SELECT *', () => {
     const usadas = new Set<string>();
     for (const [nome, { query }] of Object.entries<{ query: string }>(config.schedule)) {
-      assert.doesNotMatch(query, /\*/, `${nome}: SELECT * coletaria colunas que o aviso não cita`);
+      // Fora dos literais: o texto das regras YARA (sigrule) tem `*` (any of ($x*)).
+      assert.doesNotMatch(query.replace(/'[^']*'/g, "''"), /\*/, `${nome}: SELECT * coletaria colunas que o aviso não cita`);
       const tabelas = tabelasDaQuery(query);
       assert.ok(tabelas.length > 0, `${nome}: nenhuma tabela reconhecida em ${query}`);
       for (const { tabela } of tabelas) {
@@ -409,10 +440,45 @@ describe('a coleta se limita a programas, sistema e portas (o aviso e o código 
         usadas.add(tabela);
       }
     }
-    // As três categorias do aviso estão de fato na configuração.
+    // As quatro categorias do aviso estão de fato na configuração.
     assert.ok(['programs', 'deb_packages', 'rpm_packages', 'apps'].some((t) => usadas.has(t)));
     assert.ok(usadas.has('os_version'));
     assert.ok(usadas.has('listening_ports'));
+    assert.ok(usadas.has('yara') && usadas.has('hash') && usadas.has('file'));
+  });
+
+  it('W02: file, yara e hash só na procura de malware, só nas pastas de risco do aviso, só caminho/SHA-256/regra e só o que casou', () => {
+    let consultasDeArquivo = 0;
+    for (const [nome, { query }] of Object.entries<{ query: string }>(config.schedule)) {
+      const tabelas = tabelasDaQuery(query).map((t) => t.tabela);
+      const deArquivo = tabelas.some((t) => TABELAS_ARQUIVOS.has(t));
+      assert.equal(deArquivo, QUERIES[nome] === undefined && /^baluarte_malware_(yara|hash)_(windows|linux|darwin)$/.test(nome), `${nome}: tabela de arquivo fora da procura de malware`);
+      if (!deArquivo) continue;
+      consultasDeArquivo++;
+      assert.ok(tabelas.every((t) => TABELAS_ARQUIVOS.has(t)), `${nome}: ${tabelas.join(', ')}`);
+      const ramos = query.replace(/;$/, '').split(' UNION ALL ');
+      for (const ramo of ramos) {
+        const s = ramo.toLowerCase();
+        const colunas = s.slice(s.indexOf('select') + 'select'.length, s.indexOf(' from ')).split(',').map((c) => c.trim());
+        for (const c of colunas) assert.ok(COLUNAS_ARQUIVOS.has(c), `${nome}: coluna "${c}" não está no aviso`);
+        // A sentinela da YARA varre só o arquivo de regras que o instalador gravou (o próprio Baluarte).
+        const sentinela = /f\.path = '([^']*)'/.exec(s);
+        if (sentinela) {
+          assert.ok(tabelas.includes('yara'), `${nome}: caminho exato só na sentinela da YARA`);
+          assert.ok(ARQUIVOS_DE_REGRAS.has(sentinela[1]!), `${nome}: arquivo fora do Baluarte: ${sentinela[1]}`);
+          assert.ok(!/ like /.test(s), `${nome}: a sentinela não varre pasta`);
+          continue;
+        }
+        const padroes = [...s.matchAll(/f\.path like '([^']*)'/g)].map((m) => m[1]);
+        assert.equal(padroes.length, 1, `${nome}: cada ramo com um padrão de pasta`);
+        assert.ok(PASTAS_DO_AVISO.has(padroes[0]), `${nome}: pasta fora do aviso: ${padroes[0]}`);
+        assert.match(s, /f\.size <= 52428800/, `${nome}: sem o limite de 50 MB do aviso`);
+        if (tabelas.includes('yara')) assert.match(s, /y\.count > 0/, `${nome}: o YARA tem de filtrar na estação`);
+        else assert.match(s, /h\.sha256 in \('[0-9a-f]{64}'/, `${nome}: o hash tem de filtrar na estação`);
+      }
+    }
+    // As duas detecções nas três plataformas.
+    assert.equal(consultasDeArquivo, 6);
   });
 
   it('de processes sai só o nome do processo da porta (pid só na ligação, todas as colunas qualificadas)', () => {
@@ -446,7 +512,7 @@ describe('a coleta se limita a programas, sistema e portas (o aviso e o código 
       assert.equal(r.status, 200, JSON.stringify(r.body));
       const porCategoria = new Map<string, Set<number>>();
       for (const [nome, q] of Object.entries<{ interval: number }>(r.body.schedule)) {
-        const categoria = QUERIES[nome].categoria;
+        const categoria = QUERIES[nome]?.categoria ?? (nome.startsWith('baluarte_malware_') ? 'arquivos' : assert.fail(`consulta desconhecida: ${nome}`));
         porCategoria.set(categoria, (porCategoria.get(categoria) ?? new Set()).add(q.interval));
       }
       const frase = (categoria: string) => {
@@ -460,8 +526,9 @@ describe('a coleta se limita a programas, sistema e portas (o aviso e o código 
       assert.ok(item('Programas instalados:').endsWith(`A coleta ocorre a cada ${frase('programas')}.`), item('Programas instalados:'));
       assert.ok(item('Sistema operacional:').endsWith(`A verificação ocorre a cada ${frase('sistema')}.`), item('Sistema operacional:'));
       assert.ok(item('Portas de rede:').endsWith(`A verificação ocorre a cada ${frase('portas')}.`), item('Portas de rede:'));
-      // Os valores de hoje (B08), na grafia do texto do Leo, para o texto não mudar sem ninguém perceber.
-      assert.deepEqual([frase('portas'), frase('programas'), frase('sistema')], ['15 minutos', '1 hora', '6 horas']);
+      assert.ok(item('Arquivos maliciosos em pastas de risco:').endsWith(`A verificação ocorre a cada ${frase('arquivos')}.`), item('Arquivos maliciosos em pastas de risco:'));
+      // Os valores de hoje (B08 e W02), na grafia do texto, para o texto não mudar sem ninguém perceber.
+      assert.deepEqual([frase('portas'), frase('programas'), frase('sistema'), frase('arquivos')], ['15 minutos', '1 hora', '6 horas', '2 horas']);
       // A variação citada ("em até cerca de 10%") é o splay entregue ao agente.
       const splay = r.body.options.schedule_splay_percent as number;
       const observacoes = TEXTO_AVISO.secoes.find((s) => s.id === 'coletado')!.observacoes;

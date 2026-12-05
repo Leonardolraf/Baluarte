@@ -30,6 +30,8 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   REPORTAR_PHISHING: 'Phishing reportado',
   ANALISAR_ARQUIVO: 'Arquivo analisado',
   INSCREVER_ESTACAO: 'Estação inscrita',
+  DETECTAR_MALWARE_ESTACAO: 'Arquivo malicioso detectado na estação',
+  MALWARE_ESTACAO_FORA_DA_COLETA: 'Arquivo malicioso não encontrado na coleta',
   APLICAR_RETENCAO_AUDITORIA: 'Retenção da auditoria aplicada',
   REGISTRAR_CIENCIA_MONITORAMENTO: 'Ciência do aviso de monitoramento',
   CRIAR_TOKEN_API: 'Token da API externa gerado',

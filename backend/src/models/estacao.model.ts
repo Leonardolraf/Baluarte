@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { Asset, Workstation, WorkstationPort, WorkstationSoftware } from '@prisma/client';
+import type { Asset, Workstation, WorkstationPort, WorkstationSoftware, WorkstationThreat } from '@prisma/client';
 import { regra } from '../utils/esquemas.js';
 
 // Model do painel de estacoes monitoradas (B13): leitura, pelo Administrador e pelo
@@ -7,10 +7,18 @@ import { regra } from '../utils/esquemas.js';
 // agente.model.ts; aqui so ha os tipos da leitura, a regra do :id e a janela de status.
 
 /** Estacao com o ativo e o tamanho do inventario (linha da lista). */
-export type EstacaoComContagem = Workstation & { asset: Asset; _count: { programas: number; portas: number } };
+export type EstacaoComContagem = Workstation & { asset: Asset; _count: { programas: number; portas: number; ameacas: number } };
 
 /** Estacao com o ativo e o inventario completo (detalhe). */
-export type EstacaoComInventario = Workstation & { asset: Asset; programas: WorkstationSoftware[]; portas: WorkstationPort[] };
+export type EstacaoComInventario = Workstation & {
+  asset: Asset;
+  programas: WorkstationSoftware[];
+  portas: WorkstationPort[];
+  ameacas: WorkstationThreat[];
+};
+
+/** W02: quantas deteccoes de malware o detalhe da estacao lista (as ativas primeiro). */
+export const MAX_AMEACAS_DETALHE = 200;
 
 export type StatusConexao = 'Online' | 'Offline';
 

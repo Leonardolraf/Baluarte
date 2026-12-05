@@ -2,6 +2,41 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — Procura de malware nas estações pelo agente (W02)
+
+- **O quê:** o agente osquery procura arquivo malicioso só nas pastas de risco (downloads e
+  temporários, catálogo fixo `PASTAS_RISCO`; `AGENTE_MALWARE_PASTAS` escolhe dentro dele), em
+  arquivos regulares de até 50 MB, a cada 2 h em produção (`FATOR_INTERVALO.arquivos = 2`). São
+  duas consultas por plataforma: YARA, com as regras próprias do ClamAV (`antivirus/regras`), e
+  `file` + `hash`, com os SHA-256 que o ClamAV deu como `AMEACA` (B17) mais
+  `AGENTE_MALWARE_HASHES`. O filtro roda na estação; só saem caminho, SHA-256 e regra.
+- **Medido na validação real:** o osquery 5.23.1 não tem as colunas `sigrule` nem `sigurl`
+  (`no such column: y.sigrule`), só regra em arquivo. Os instaladores (`instalar-agente.sh
+  --regras`, `instalar-agente.ps1 -Regras`, `.exe` com `regras-yara\`) juntam as regras em
+  `/etc/osquery/baluarte-yara.yar` / `C:\Program Files\osquery\baluarte-yara.yar` e a consulta
+  usa `y.sigfile`. Sem o arquivo, o osquery devolve vazio. Por isso há uma linha-sentinela: o
+  próprio arquivo de regras, varrido por elas (contém o marcador). Coleta YARA sem a sentinela
+  não grava nada.
+- **Registro:** tabela `WorkstationThreat` (migration `20261205120000_ameaca_estacao`, só
+  aditiva, CHECK, RLS e REVOKE). A detecção que some da coleta ganha `removidaEm` ("não
+  encontrado na última coleta", remoção não confirmada) e nunca é apagada. Auditoria sem autor:
+  `DETECTAR_MALWARE_ESTACAO` e `MALWARE_ESTACAO_FORA_DA_COLETA`.
+- **Painel e dashboard:** `GET /estacoes` (`ameacasAtivas`) e `GET /estacoes/:id` (`ameacas[]`,
+  `totalAmeacas`). Na tela da estação há alerta, item no resumo e aba "Arquivos maliciosos"; a
+  lista marca a estação. API sem os campos aparece como "não informado". `kpis.arquivosMaliciosos`
+  e a evolução de 30 dias somam as detecções vistas na janela, com a chave SHA-256 do B17.
+- **Aviso de monitoramento:** versão `2026-12-04` com `AVISO_RASCUNHO = true` (item novo na
+  seção 2, ajustes nas seções 1, 3, 4 e 6; cópia do mock atualizada). Os termos do instalador
+  `.exe` mudaram junto. Os dois **aguardam a aprovação do Leo**; a versão nova pede ciência de
+  novo a todos.
+- **Testes:** `tests/agente-malware.test.ts` (15, integração simulando o osquery),
+  `tests/unidade/agente-malware.test.ts` (unidade), o teste do aviso estendido às tabelas
+  `file`/`yara`/`hash`, Vitest da aba e dos adaptadores. A validação real
+  (`scripts/validar-agente-docker.sh`, osqueryd 5.23.1 oficial) conferiu: o marcador em
+  `/home/val/Downloads` detectado pela regra YARA, o SHA-256 conhecido em `/tmp` e o dashboard
+  com 2; depois que a estação apagou o arquivo, a coleta seguinte, vazia, marcou a detecção
+  como fora da coleta.
+
 ## 2026-12-05 — Agendamento e disparo automático de campanhas (W05)
 
 O status `AGENDADA` existia, mas toda campanha saía na criação, e o formulário já pedia "Agendar

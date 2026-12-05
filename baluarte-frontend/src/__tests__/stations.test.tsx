@@ -182,6 +182,9 @@ describe('StationDetailPage', () => {
       verifiedAt: null,
       findingsTotal: 0,
       findingsOpen: 0,
+      threats: [],
+      threatsTotal: 0,
+      activeThreats: 0,
     };
     vi.spyOn(mockApi, 'getStation').mockResolvedValue(big);
     const user = userEvent.setup();
@@ -578,5 +581,115 @@ describe('B14 — verificar vulnerabilidades no detalhe da estação', () => {
     ).toMatchObject({ verifiedAt: '2026-10-08T11:00:00.000Z', findingsTotal: 3, findingsOpen: 2 });
     // Backend sem os campos (antes do B14): valores neutros.
     expect(toStationDetail(raw)).toMatchObject({ verifiedAt: null, findingsTotal: 0, findingsOpen: 0 });
+  });
+});
+
+describe('W02 — arquivos maliciosos nas pastas de risco da estação', () => {
+  it('estação com detecção ativa: alerta, item no resumo e a aba com a presente e a que sumiu da coleta', async () => {
+    const user = userEvent.setup();
+    renderAt('/stations/ws-001');
+    expect(await screen.findByRole('heading', { name: 'FIN-NB-07' })).toBeInTheDocument();
+    const alerta = screen.getByTestId('threat-alert');
+    expect(alerta).toHaveAttribute('role', 'alert');
+    expect(alerta).toHaveTextContent('1 arquivo malicioso presente nesta estação.');
+    expect(screen.getByText('1 presente de 2 detectados')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Arquivos maliciosos/ }));
+    const rows = screen.getAllByTestId('threat-row');
+    expect(rows).toHaveLength(2);
+    // A presente vem primeiro.
+    expect(within(rows[0]!).getByText(/nota-fiscal-outubro\.txt/)).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Regra YARA do Baluarte')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('BaluarteMarcadorTeste')).toBeInTheDocument();
+    expect(within(rows[0]!).getByText('Presente na última coleta')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('SHA-256 conhecido')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText(/Não encontrado na última coleta/)).toBeInTheDocument();
+    expect(within(rows[1]!).getByText(/remoção não confirmada/)).toBeInTheDocument();
+  });
+
+  it('estação sem detecção: sem alerta, "0 presentes" e a aba diz que nada foi encontrado', async () => {
+    const user = userEvent.setup();
+    renderAt('/stations/ws-002');
+    expect(await screen.findByRole('heading', { name: 'dev-ws-02' })).toBeInTheDocument();
+    expect(screen.queryByTestId('threat-alert')).not.toBeInTheDocument();
+    expect(screen.getByText('0 presentes')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Arquivos maliciosos/ }));
+    expect(screen.getByText('Nenhum arquivo malicioso encontrado nas pastas de risco.')).toBeInTheDocument();
+  });
+
+  it('a lista marca a estação com arquivo malicioso presente', async () => {
+    renderAt('/stations');
+    expect(
+      within(await screen.findByTestId('station-threats')).getByText('1 arquivo malicioso'),
+    ).toBeInTheDocument();
+    expect(within(rowOf('FIN-NB-07')).getByTestId('station-threats')).toBeInTheDocument();
+    expect(within(rowOf('dev-ws-02')).queryByTestId('station-threats')).not.toBeInTheDocument();
+  });
+
+  it('adapters: converte as detecções; API sem o W02 dá "desconhecido" (null), nunca zero', () => {
+    const base = {
+      id: 'cm1',
+      ativoId: 'cm2',
+      nome: 'x',
+      host: 'x.local',
+      identificador: 'u',
+      sistema: 'Ubuntu',
+      status: 'Online',
+      ultimoContato: '2026-12-04T10:00:00.000Z',
+      inscritaEm: '2026-12-01T10:00:00.000Z',
+      inventarioEm: null,
+      totalProgramas: 0,
+      totalPortas: 0,
+      janelaOfflineS: 900,
+      programas: [],
+      portas: [],
+    };
+    const antiga = toStationDetail(base);
+    expect(antiga.activeThreats).toBeNull();
+    expect(antiga.threats).toBeNull();
+    expect(antiga.threatsTotal).toBeNull();
+
+    const nova = toStationDetail({
+      ...base,
+      ameacasAtivas: 1,
+      totalAmeacas: 2,
+      ameacas: [
+        {
+          id: 't1',
+          deteccao: 'YARA',
+          caminho: '/home/a/Downloads/x.txt',
+          sha256: 'a'.repeat(64),
+          regras: 'BaluarteMarcadorTeste',
+          detectadaEm: '2026-12-04T10:00:00.000Z',
+          vistaEm: '2026-12-04T11:00:00.000Z',
+          removidaEm: null,
+          ativa: true,
+        },
+        {
+          id: 't2',
+          deteccao: 'NOVA',
+          caminho: '/tmp/y',
+          sha256: null,
+          regras: 'SHA256_CONHECIDO',
+          detectadaEm: '2026-12-03T10:00:00.000Z',
+          vistaEm: '2026-12-03T10:00:00.000Z',
+          removidaEm: '2026-12-03T12:00:00.000Z',
+          ativa: false,
+        },
+      ],
+    });
+    expect(nova.activeThreats).toBe(1);
+    expect(nova.threatsTotal).toBe(2);
+    expect(nova.threats![0]).toMatchObject({
+      detection: 'yara',
+      path: '/home/a/Downloads/x.txt',
+      active: true,
+      removedAt: null,
+    });
+    expect(nova.threats![1]).toMatchObject({
+      detection: 'other',
+      active: false,
+      removedAt: '2026-12-03T12:00:00.000Z',
+    });
   });
 });

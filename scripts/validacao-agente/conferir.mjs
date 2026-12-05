@@ -105,6 +105,33 @@ log(`achado: ${a.cve} programa=${a.programa} ${a.programaVersao} cvss=${a.cvss} 
 const pedidos = await (await fetch(`${BASES}/_pedidos`)).json();
 log(`bases simuladas receberam: ${JSON.stringify(pedidos)}`);
 
+// 6. W02: procura de malware nas pastas de risco, com o osqueryd de verdade (yara + file + hash).
+const HASH_CONHECIDO = process.env.HASH_CONHECIDO;
+const malware = await esperar('detecções YARA e por SHA-256 conhecido', async () => {
+  const d = (await chamar('GET', `/estacoes/${estacao.id}`)).json?.dados;
+  const yara = d?.ameacas?.find((a) => a.deteccao === 'YARA' && a.caminho === '/home/val/Downloads/marcador.txt');
+  const hash = d?.ameacas?.find((a) => a.deteccao === 'HASH' && a.caminho === '/tmp/conhecido.bin');
+  return yara && hash ? { d, yara, hash } : null;
+});
+log(`W02 YARA: ${malware.yara.caminho} regra=${malware.yara.regras} sha256=${malware.yara.sha256}`);
+log(`W02 hash: ${malware.hash.caminho} sha256=${malware.hash.sha256}`);
+assert.match(malware.yara.regras, /BaluarteMarcadorTeste/);
+assert.match(malware.yara.sha256 ?? '', /^[0-9a-f]{64}$/);
+assert.equal(malware.hash.sha256, HASH_CONHECIDO);
+assert.ok(!malware.d.ameacas.some((a) => !a.caminho.startsWith('/home/val/Downloads/') && !a.caminho.startsWith('/tmp/')), 'detecção fora das pastas de risco');
+const painel = await chamar('GET', '/dashboard');
+log(`W02 dashboard: arquivosMaliciosos=${painel.json.dados.kpis.arquivosMaliciosos}`);
+assert.ok(painel.json.dados.kpis.arquivosMaliciosos >= 2);
+// A estação apaga /tmp/conhecido.bin: a coleta seguinte vem sem ele (snapshot vazio da consulta
+// por hash) e a detecção fica como "não encontrada na última coleta".
+const fora = await esperar('detecção por hash marcada como fora da coleta', async () => {
+  const d = (await chamar('GET', `/estacoes/${estacao.id}`)).json?.dados;
+  const hash = d?.ameacas?.find((a) => a.deteccao === 'HASH');
+  return hash && !hash.ativa ? hash : null;
+});
+log(`W02 coleta sem o arquivo: removidaEm=${fora.removidaEm} (o YARA continua ativo)`);
+
 const final = (await chamar('GET', `/estacoes/${estacao.id}`)).json.dados;
-log(`estação no fim: status=${final.status} totalAchados=${final.totalAchados} achadosAbertos=${final.achadosAbertos} verificadaEm=${final.verificadaEm}`);
+log(`estação no fim: status=${final.status} totalAchados=${final.totalAchados} achadosAbertos=${final.achadosAbertos} verificadaEm=${final.verificadaEm} ameacasAtivas=${final.ameacasAtivas}`);
+assert.equal(final.ameacasAtivas, 1);
 log('VALIDAÇÃO OK');

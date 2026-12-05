@@ -219,7 +219,8 @@ describe('configuração (config)', () => {
     assert.equal(r.status, 200);
     assert.equal(r.body.node_invalid, false);
     const s = r.body.schedule;
-    assert.deepEqual(Object.keys(s).sort(), [
+    // W02: as consultas de malware (baluarte_malware_*) têm teste próprio (agente-malware.test.ts).
+    assert.deepEqual(Object.keys(s).filter((n) => !n.startsWith('baluarte_malware_')).sort(), [
       'baluarte_portas',
       'baluarte_programas_deb',
       'baluarte_programas_macos',

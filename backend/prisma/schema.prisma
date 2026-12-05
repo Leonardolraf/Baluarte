@@ -125,6 +125,7 @@ model Workstation {
   responsavelId  String?
   programas      WorkstationSoftware[]
   portas         WorkstationPort[]
+  ameacas        WorkstationThreat[]
   achados        Finding[]
 }
 
@@ -159,6 +160,30 @@ model WorkstationPort {
   coletadoEm    DateTime    @default(now())
 
   @@unique([workstationId, porta, protocolo, endereco])
+}
+
+// W02: arquivo malicioso que o agente osquery encontrou numa pasta de risco da estacao
+// (Downloads e temporarios, nunca o disco inteiro). Deteccao YARA (regras proprias do Baluarte,
+// as mesmas do ClamAV) ou HASH (SHA-256 de um arquivo ja tido como malicioso). O agente so manda
+// o que casou: caminho, SHA-256 e a regra; o conteudo nunca sai da estacao. Diferente do
+// inventario, a linha nao some quando o arquivo deixa de aparecer: ganha `removidaEm` ("nao
+// consta mais na coleta", remocao nao confirmada) e fica como registro de seguranca. Conta no
+// dashboard como arquivo malicioso (B17) enquanto foi vista nos ultimos 30 dias.
+model WorkstationThreat {
+  id            String      @id @default(cuid())
+  workstationId String
+  workstation   Workstation @relation(fields: [workstationId], references: [id], onDelete: Cascade)
+  deteccao      String      // CHECK: YARA | HASH
+  caminho       String      // CHECK: 1 a 1024
+  sha256        String?     // CHECK: 64 hexadecimais minusculos ou nulo
+  regras        String      // regra(s) YARA que casaram, ou SHA256_CONHECIDO; CHECK: 1 a 512
+  detectadaEm   DateTime    @default(now()) // primeira coleta em que apareceu
+  vistaEm       DateTime    @default(now()) // ultima coleta em que apareceu
+  removidaEm    DateTime?   // nulo = ainda presente na ultima coleta dessa deteccao
+
+  @@unique([workstationId, deteccao, caminho])
+  @@index([vistaEm])
+  @@index([sha256])
 }
 
 // #9 (vinculo de inscricao da estacao): codigo de uso unico que o Administrador emite no painel e

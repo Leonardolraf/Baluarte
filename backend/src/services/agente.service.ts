@@ -2,8 +2,20 @@ import { timingSafeEqual } from 'node:crypto';
 import { falhar } from '../utils/resposta.js';
 import { gerarTokenLink, hashToken } from '../utils/tokens.js';
 import {
+  consultasMalware,
+  deteccaoDaConsulta,
   detalhesInscricao,
   eventoResultado,
+  hashesValidos,
+  linhaDeteccao,
+  MAX_DETECCOES_POR_COLETA,
+  MAX_HASHES_CONHECIDOS,
+  pastasDeRisco,
+  ARQUIVO_REGRAS_YARA,
+  REGRA_HASH_CONHECIDO,
+  REGRA_SENTINELA_YARA,
+  type DeteccaoMalware,
+  type ItemDeteccao,
   intervaloDaCategoriaNoBase,
   INTERVALO_DEV_S,
   INTERVALO_MAX_S,
@@ -65,11 +77,47 @@ export function intervaloDaCategoria(categoria: CategoriaQuery, base: number = i
   return intervaloDaCategoriaNoBase(categoria, base);
 }
 
+// ---- Malware nas pastas de risco (W02) -----------------------------------------------
+
+const avisados = new Set<string>();
+function avisarUmaVez(chave: string, mensagem: string) {
+  if (avisados.has(chave)) return;
+  avisados.add(chave);
+  console.warn(mensagem);
+}
+
+/**
+ * SHA-256 conhecidos como maliciosos para a procura por hash: os de AGENTE_MALWARE_HASHES (lista
+ * separada por virgula) e os que o ClamAV do Baluarte deu como AMEACA (B17), os mais recentes
+ * primeiro, ate MAX_HASHES_CONHECIDOS.
+ */
+export async function hashesConhecidos(): Promise<string[]> {
+  const doAmbiente = hashesValidos((process.env.AGENTE_MALWARE_HASHES ?? '').split(','));
+  const doBanco = await repo.hashesDeAmeacas(MAX_HASHES_CONHECIDOS);
+  return hashesValidos([...doAmbiente, ...doBanco]).slice(0, MAX_HASHES_CONHECIDOS);
+}
+
+/** Pastas de risco configuradas (AGENTE_MALWARE_PASTAS); nome fora do catalogo vai para o log. */
+function pastasConfiguradas() {
+  const { pastas, desconhecidas } = pastasDeRisco(process.env.AGENTE_MALWARE_PASTAS);
+  if (desconhecidas.length)
+    avisarUmaVez(`pastas:${desconhecidas.join(',')}`, `[agente] AGENTE_MALWARE_PASTAS: ignoradas as pastas fora do catálogo: ${desconhecidas.join(', ')}`);
+  return pastas;
+}
+
+/** Todas as consultas agendadas: o inventario (QUERIES) e as de malware da configuracao atual. */
+export async function consultasAgendadas() {
+  const pastas = pastasConfiguradas();
+  const malware = pastas.length ? consultasMalware({ pastas, hashes: await hashesConhecidos() }) : {};
+  return { ...QUERIES, ...malware };
+}
+
 /** Configuracao do osquery (mesmo formato do arquivo osquery.conf). */
-export function configuracao() {
+export async function configuracao() {
   const base = intervaloQueries();
+  const consultas = await consultasAgendadas();
   const schedule = Object.fromEntries(
-    Object.entries(QUERIES).map(([nome, q]) => [
+    Object.entries(consultas).map(([nome, q]) => [
       nome,
       {
         query: q.query,
@@ -176,7 +224,7 @@ export async function configuracaoDaEstacao(nodeKey: string) {
   const estacao = await estacaoDaChave(nodeKey);
   if (!estacao) return null;
   await repo.marcarVista(estacao.id);
-  return configuracao();
+  return await configuracao();
 }
 
 function programasDe(linhas: Record<string, unknown>[]): ItemPrograma[] {
@@ -221,9 +269,15 @@ export async function receberLog(nodeKey: string, tipo: string, eventos: unknown
   for (const bruto of eventos) {
     const ev = eventoResultado.safeParse(bruto);
     if (!ev.success || !ev.data.snapshot) continue;
+    const linhas = ev.data.snapshot;
+    const deteccao = deteccaoDaConsulta(ev.data.name);
+    if (deteccao) {
+      await registrarDeteccoes(estacao, deteccao, linhas);
+      gravou = true;
+      continue;
+    }
     const q = QUERIES[ev.data.name];
     if (!q) continue;
-    const linhas = ev.data.snapshot;
     if (q.categoria === 'programas' && q.fonte) {
       await repo.substituirProgramas(estacao.id, q.fonte, programasDe(linhas));
       programasNovos = true;
@@ -240,4 +294,69 @@ export async function receberLog(nodeKey: string, tipo: string, eventos: unknown
   // segurar a resposta ao agente (e sem rodar onde o processo congela depois de responder).
   if (programasNovos) verificarEmSegundoPlano(estacao.id);
   return true;
+}
+
+const ARQUIVOS_DE_REGRAS = new Set(Object.values(ARQUIVO_REGRAS_YARA));
+
+function deteccoesDe(deteccao: DeteccaoMalware, linhas: Record<string, unknown>[]): ItemDeteccao[] {
+  const vistas = new Map<string, ItemDeteccao>();
+  for (const l of linhas) {
+    if (vistas.size >= MAX_DETECCOES_POR_COLETA) break;
+    const r = linhaDeteccao.safeParse(l);
+    if (!r.success) continue;
+    if (ARQUIVOS_DE_REGRAS.has(r.data.caminho)) continue; // a sentinela nunca e deteccao
+    const regras = deteccao === 'HASH' ? REGRA_HASH_CONHECIDO : r.data.regras;
+    if (!regras) continue; // YARA sem regra que casou nao e deteccao
+    vistas.set(r.data.caminho, { caminho: r.data.caminho, sha256: r.data.sha256, regras });
+  }
+  return [...vistas.values()];
+}
+
+/** A linha da sentinela (o proprio arquivo de regras, casado pela regra do marcador) veio? */
+function yaraRodou(linhas: Record<string, unknown>[]): boolean {
+  return linhas.some(
+    (l) =>
+      typeof l.caminho === 'string' &&
+      ARQUIVOS_DE_REGRAS.has(l.caminho) &&
+      typeof l.regras === 'string' &&
+      l.regras.split(',').map((x) => x.trim()).includes(REGRA_SENTINELA_YARA),
+  );
+}
+
+const descrever = (d: { caminho: string; sha256: string | null; regras: string }) =>
+  `${d.caminho} (regra: ${d.regras}; sha256: ${d.sha256 ?? 'desconhecido'})`;
+
+/**
+ * Coleta de malware (W02). O snapshot da deteccao e a lista inteira do que casou agora nas
+ * pastas de risco: o que e novo (ou voltou) vira deteccao ativa e o que estava ativo e nao veio
+ * ganha `removidaEm`. Nao apagar nada: "nao consta mais na coleta" e remocao NAO confirmada
+ * (o arquivo pode ter sido movido para fora das pastas, ou a coleta falhou). A auditoria registra
+ * as duas coisas, sem autor (feito pelo proprio Baluarte).
+ */
+export async function registrarDeteccoes(estacao: Estacao, deteccao: DeteccaoMalware, linhas: Record<string, unknown>[]) {
+  // YARA sem a linha da sentinela: as regras nao carregaram (estacao sem o arquivo de regras, de
+  // antes do W02, ou regra que nao compila) e o vazio NAO quer dizer "nada encontrado". Nada e
+  // gravado nem marcado como fora da coleta; so o contato da estacao conta.
+  if (deteccao === 'YARA' && !yaraRodou(linhas)) {
+    avisarUmaVez(
+      `sentinela:${estacao.id}`,
+      `[agente] estação ${estacao.hostIdentifier}: a procura YARA não rodou (sem o arquivo de regras do Baluarte ou regra que não compila); rode o instalador do agente de novo`,
+    );
+    await repo.marcarVista(estacao.id);
+    return { novas: [], removidas: [], ativas: 0, yaraRodou: false };
+  }
+  const r = await repo.registrarDeteccoes(estacao.id, deteccao, deteccoesDe(deteccao, linhas));
+  if (r.novas.length)
+    await registrarAuditoria(
+      null,
+      'DETECTAR_MALWARE_ESTACAO',
+      `estação ${estacao.hostIdentifier} (ativo ${estacao.assetId}); ${deteccao}; ${r.novas.length} arquivo(s): ${r.novas.map(descrever).join(' | ')}`.slice(0, 4000),
+    );
+  if (r.removidas.length)
+    await registrarAuditoria(
+      null,
+      'MALWARE_ESTACAO_FORA_DA_COLETA',
+      `estação ${estacao.hostIdentifier} (ativo ${estacao.assetId}); ${deteccao}; ${r.removidas.length} arquivo(s) não constam mais na coleta (remoção não confirmada): ${r.removidas.map(descrever).join(' | ')}`.slice(0, 4000),
+    );
+  return { ...r, yaraRodou: deteccao === 'YARA' ? true : null };
 }

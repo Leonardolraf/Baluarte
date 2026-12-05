@@ -88,7 +88,7 @@ Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortugue
 
 [Messages]
 brazilianportuguese.WelcomeLabel1=Instalar o [name]
-brazilianportuguese.WelcomeLabel2=O agente roda em segundo plano como serviço do Windows e envia à plataforma um inventário técnico desta estação, para identificar riscos de segurança.%n%nSerão instalados:%n      Serviço de coleta baseado em osquery, com início automático%n      Verificações periódicas de programas, portas e versão do sistema%n      Conexão segura (TLS) com o servidor Baluarte da sua organização%n%nNenhum arquivo pessoal, conteúdo ou senha é coletado.
+brazilianportuguese.WelcomeLabel2=O agente roda em segundo plano como serviço do Windows e envia à plataforma um inventário técnico desta estação, para identificar riscos de segurança.%n%nSerão instalados:%n      Serviço de coleta baseado em osquery, com início automático%n      Verificações periódicas de programas, portas e versão do sistema%n      Procura de arquivos maliciosos só nas pastas de downloads e temporários%n      Conexão segura (TLS) com o servidor Baluarte da sua organização%n%nNenhum arquivo pessoal, conteúdo ou senha é enviado.
 brazilianportuguese.FinishedHeadingLabel=Tudo pronto
 
 [Files]
@@ -102,6 +102,9 @@ Source: "..\instalar-agente.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\desinstalar-agente.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\osquery-versao.conf"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\osquery.flags.modelo"; DestDir: "{app}"; Flags: ignoreversion
+; W02: as regras YARA proprias do Baluarte (as mesmas do ClamAV); o instalar-agente.ps1 as junta em
+; C:\Program Files\osquery\baluarte-yara.yar, que a consulta de malware le (sigfile).
+Source: "..\..\antivirus\regras\baluarte_*.yar"; DestDir: "{app}\regras-yara"; Flags: ignoreversion
 #ifndef Demonstracao
 ; O MSI oficial do osquery, embutido para instalar sem internet (baixar-osquery.ps1).
 Source: "recursos\{#OsqueryMsi}"; DestDir: "{app}"; Flags: ignoreversion

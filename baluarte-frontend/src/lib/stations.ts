@@ -1,4 +1,4 @@
-import type { SoftwareSource, StationStatus } from '@/types';
+import type { SoftwareSource, StationStatus, ThreatDetection } from '@/types';
 
 // Rótulos e classes da tela de estações monitoradas (B13).
 
@@ -44,3 +44,10 @@ export function listenScope(address: string): 'all' | 'local' | 'specific' {
   if (a.startsWith('127.') || a === '::1' || a === 'localhost') return 'local';
   return 'specific';
 }
+
+/** W02: como o agente reconheceu o arquivo malicioso. */
+export const THREAT_DETECTION_LABEL: Record<ThreatDetection, string> = {
+  yara: 'Regra YARA do Baluarte',
+  hash: 'SHA-256 conhecido',
+  other: 'Outra',
+};
