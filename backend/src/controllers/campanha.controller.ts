@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { usuarioDe } from '../middlewares/auth.middleware.js';
-import { CADASTRO_CONFIRMACAO, CADASTRO_NOME, CADASTRO_TEMPLATE, filtroDestinatarios } from '../models/campanha.model.js';
+import { AGENDAMENTO, CADASTRO_CONFIRMACAO, CADASTRO_NOME, CADASTRO_TEMPLATE, EDICAO, filtroDestinatarios, lerAgendamento } from '../models/campanha.model.js';
 import { destinatarioInterno } from '../models/dominio.model.js';
 import * as campanhaService from '../services/campanha.service.js';
 import { enviar, erro } from '../utils/resposta.js';
@@ -29,12 +29,15 @@ export async function cadastrar(req: Request, res: Response) {
   }
   validar(req.body, CADASTRO_TEMPLATE);
   const { confirmarEnvioTotal } = validar(req.body, CADASTRO_CONFIRMACAO);
+  // W05 (aditivo): `agendarPara` ISO 8601 com fuso, no futuro; ausente = envio na criacao.
+  const agendarPara = lerAgendamento(validar(req.body, AGENDAMENTO).agendarPara);
 
   const dados = await campanhaService.criar(usuarioDe(req).id, {
     nome: nome as string,
     template: template as string,
     emails,
     confirmado: confirmarEnvioTotal === true,
+    agendarPara,
   });
   return enviar(res, 201, { status: 'sucesso', mensagem: 'Campanha criada com sucesso', dados });
 }
@@ -63,4 +66,22 @@ export async function relatorio(req: Request, res: Response) {
 export async function excluir(req: Request, res: Response) {
   await campanhaService.excluir(usuarioDe(req).id, req.params.id);
   return enviar(res, 200, { status: 'sucesso', mensagem: 'Campanha excluída' });
+}
+
+/** PATCH /campanhas/:id (W05; Administrador/Analista): nome, template e/ou agendarPara, so antes do disparo. */
+export async function editar(req: Request, res: Response) {
+  const corpo = validar(req.body, EDICAO);
+  const vazio = (v: unknown) => v === undefined || v === '';
+  const dados = await campanhaService.editar(usuarioDe(req).id, req.params.id, {
+    ...(vazio(corpo.nome) ? {} : { nome: String(corpo.nome).trim() }),
+    ...(vazio(corpo.template) ? {} : { template: corpo.template as string }),
+    ...(vazio(corpo.agendarPara) ? {} : { agendadaPara: lerAgendamento(corpo.agendarPara)! }),
+  });
+  return enviar(res, 200, { status: 'sucesso', mensagem: 'Campanha agendada alterada', dados });
+}
+
+/** POST /campanhas/:id/cancelamento (W05; Administrador/Analista): cancela antes do disparo. */
+export async function cancelar(req: Request, res: Response) {
+  const dados = await campanhaService.cancelar(usuarioDe(req).id, req.params.id);
+  return enviar(res, 200, { status: 'sucesso', mensagem: 'Campanha cancelada', dados });
 }

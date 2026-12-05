@@ -1,4 +1,5 @@
-import { cobreTodosOsElegiveis, elegivelParaCampanha, exigeConfirmacao, statusEfetivo, statusRecebeCampanha, type CadastroCampanha, type DestinatarioElegivel } from '../models/campanha.model.js';
+import { aguardandoDisparo, cobreTodosOsElegiveis, dadosDoAgendamento, elegivelParaCampanha, exigeConfirmacao, statusEfetivo, statusRecebeCampanha, type CadastroCampanha, type DestinatarioElegivel } from '../models/campanha.model.js';
+import { dispararNaLeitura } from './disparoCampanha.service.js';
 import { falhar } from '../utils/resposta.js';
 import { gerarTokenLink, hashToken } from '../utils/tokens.js';
 import { SEM_DEPARTAMENTO } from '../models/dominio.model.js';
@@ -43,6 +44,31 @@ export async function criar(atorId: string, entrada: CadastroCampanha) {
     }
   }
 
+  // W05: campanha agendada. Os eventos nascem sem token (o token em claro so existe no e-mail,
+  // e o e-mail so sai no disparo); a confirmacao do envio em massa fica registrada, porque na
+  // hora do disparo nao ha quem confirme. Nada e enviado agora.
+  if (entrada.agendarPara) {
+    const agendada = await repo.criar(
+      { nome: entrada.nome, template: entrada.template, agendadaPara: entrada.agendarPara, envioConfirmado: entrada.confirmado === true },
+      destinos.map((d) => ({ userId: d.userId, destinatario: d.email, tokenHash: null })),
+    );
+    await registrarAuditoria(
+      atorId,
+      'CRIAR_CAMPANHA',
+      `${agendada.id} (${agendada.nome}, ${agendada.template}, ${destinos.length} destinatário(s)); agendada para ${entrada.agendarPara.toISOString()}`,
+    );
+    return {
+      idCampanha: agendada.id,
+      nome: agendada.nome,
+      destinatario: destinos[0].email,
+      destinatarios: destinos.map((d) => d.email),
+      template: agendada.template,
+      status: agendada.status,
+      emailsEnviados: 0,
+      agendadaPara: agendada.agendadaPara,
+    };
+  }
+
   // Cada destinatario recebe um token proprio para o link do e-mail; no banco fica so o hash.
   const tokens = destinos.map(() => gerarTokenLink());
   const campanha = await repo.criar(
@@ -67,6 +93,7 @@ export async function criar(atorId: string, entrada: CadastroCampanha) {
     status: campanha.status,
     // Extensao compativel: quantos e-mails simulados sairam (0 em producao sem SMTP).
     emailsEnviados,
+    agendadaPara: null,
   };
 }
 
@@ -96,14 +123,19 @@ export async function destinatariosElegiveis(departamentos: string[] | null) {
 }
 
 export async function listar() {
+  // W05: a leitura tambem dispara as agendadas vencidas (fallback do worker; plano B serverless).
+  await dispararNaLeitura();
   const campanhas = await repo.listarComEventos();
   const { enviados, clicados } = totais(campanhas);
   return {
     lista: campanhas.map(mapCampaign),
     resumo: {
-      ativas: campanhas.filter((c) => statusEfetivo(c.status, c.eventos) === 'ATIVA').length,
+      ativas: campanhas.filter((c) => statusEfetivo(c.status, c.eventos, c.canceladaEm) === 'ATIVA').length,
       taxaMediaClique: enviados ? Math.round((clicados / enviados) * 100) : 0,
-      colaboradoresAlcancados: campanhas.reduce((a, c) => a + c.eventos.length, 0),
+      // Campanha que ainda espera o disparo, ou que foi cancelada, nao alcancou ninguem (W05).
+      colaboradoresAlcancados: campanhas
+        .filter((c) => !aguardandoDisparo(c) && !c.canceladaEm)
+        .reduce((a, c) => a + c.eventos.length, 0),
       resilienciaMedia: enviados ? Math.round((1 - clicados / enviados) * 100) : 0,
     },
   };
@@ -111,6 +143,7 @@ export async function listar() {
 
 /** Relatorio da campanha: funil, treinamentos de quem clicou, reportes e por departamento. */
 export async function relatorio(id: string) {
+  await dispararNaLeitura();
   const c = await repo.relatorio(id);
   if (!c) falhar(404, 'Campanha não encontrada', 'CAMPANHA_NAO_ENCONTRADA');
   const depDe = (e: (typeof c.eventos)[number]) => e.user.department?.name ?? SEM_DEPARTAMENTO;
@@ -124,7 +157,9 @@ export async function relatorio(id: string) {
     grupos.set(depDe(e), g);
   }
   return {
-    id: c.id, nome: c.nome, template: c.template, status: statusEfetivo(c.status, c.eventos), criadoEm: c.criadoEm,
+    id: c.id, nome: c.nome, template: c.template, status: statusEfetivo(c.status, c.eventos, c.canceladaEm), criadoEm: c.criadoEm,
+    // W05 (aditivo): agendamento, disparo (com o atraso) e cancelamento; nulos na campanha imediata.
+    ...dadosDoAgendamento(c),
     destinatarios: c.eventos.length,
     funil: funilDe(c.eventos),
     // DT39 (aditivo): o mesmo numero que a lista expoe; = `treinamentos` com `concluido`.
@@ -169,4 +204,40 @@ export async function excluir(atorId: string, id: string): Promise<void> {
     falhar(409, 'Campanha com anexos analisados não pode ser excluída', 'CAMPANHA_COM_ANALISES');
   await repo.excluir(campanha.id);
   await registrarAuditoria(atorId, 'EXCLUIR_CAMPANHA', `${campanha.id} (${campanha.nome})`);
+}
+
+/** Campanha que nao espera mais o disparo: 404, ou 409 com o motivo (W05). */
+async function recusarForaDoAgendamento(id: string): Promise<never> {
+  const c = await repo.buscar(id);
+  if (!c) falhar(404, 'Campanha não encontrada', 'CAMPANHA_NAO_ENCONTRADA');
+  if (!c.agendadaPara) falhar(409, 'Campanha sem agendamento: o envio foi feito na criação', 'CAMPANHA_SEM_AGENDAMENTO');
+  if (c.canceladaEm) falhar(409, 'Campanha cancelada', 'CAMPANHA_CANCELADA');
+  falhar(409, 'Campanha já disparada: não pode mais ser alterada', 'CAMPANHA_JA_DISPARADA');
+}
+
+/**
+ * PATCH /campanhas/:id (W05): muda nome, template e/ou a data de uma campanha que ainda espera o
+ * disparo. Destinatarios nao mudam aqui (para trocar a lista, cancele e crie outra). A gravacao
+ * e condicional no banco (`editarAgendada`): se o disparo ganhar a corrida, responde 409.
+ */
+export async function editar(atorId: string, id: string, dados: { nome?: string; template?: string; agendadaPara?: Date }) {
+  if (dados.nome === undefined && dados.template === undefined && dados.agendadaPara === undefined)
+    falhar(400, 'Informe nome, template ou agendarPara', 'EDICAO_VAZIA');
+  const { count } = await repo.editarAgendada(id, dados);
+  if (count === 0) await recusarForaDoAgendamento(id);
+  const mudou = [
+    dados.nome !== undefined ? `nome: ${dados.nome}` : '',
+    dados.template !== undefined ? `template: ${dados.template}` : '',
+    dados.agendadaPara ? `agendada para ${dados.agendadaPara.toISOString()}` : '',
+  ].filter(Boolean).join('; ');
+  await registrarAuditoria(atorId, 'EDITAR_CAMPANHA_AGENDADA', `${id}: ${mudou}`);
+  return relatorio(id);
+}
+
+/** POST /campanhas/:id/cancelamento (W05): cancela a campanha que ainda espera o disparo. */
+export async function cancelar(atorId: string, id: string) {
+  const linhas = await repo.cancelarAgendada(id);
+  if (linhas === 0) await recusarForaDoAgendamento(id);
+  await registrarAuditoria(atorId, 'CANCELAR_CAMPANHA_AGENDADA', `${id}: cancelada antes do disparo`);
+  return relatorio(id);
 }

@@ -22,6 +22,8 @@ import type {
   Campaign,
   CampaignFilters,
   CampaignInput,
+  CampaignSchedule,
+  CampaignScheduleUpdate,
   CampaignMetrics,
   CampaignRecipient,
   CampaignAttachments,
@@ -727,6 +729,28 @@ function computeMetrics(campaignId: string, recipientsCount: number): CampaignMe
     reportRate: pct(reported, sent),
     trainedRate: pct(trained, clicked),
   };
+}
+
+/** W05: agendamento novo, esperando o disparo. */
+function pendingSchedule(at: string): CampaignSchedule {
+  return { at, dispatchedAt: null, delaySeconds: null, cancelledAt: null, cancelReason: null, pending: true };
+}
+
+/** W05: campanha que ainda espera o disparo, ou o 404/409 que o servidor daria. */
+function pendingCampaign(id: string): Campaign {
+  const campaign = state.campaigns.find((c) => c.id === id);
+  if (!campaign) throw new HttpError(404, 'CAMPANHA_NAO_ENCONTRADA', 'Campanha não encontrada');
+  const schedule = campaign.schedule;
+  if (!schedule)
+    throw new HttpError(
+      409,
+      'CAMPANHA_SEM_AGENDAMENTO',
+      'Campanha sem agendamento: o envio foi feito na criação',
+    );
+  if (schedule.cancelledAt) throw new HttpError(409, 'CAMPANHA_CANCELADA', 'Campanha cancelada');
+  if (schedule.dispatchedAt)
+    throw new HttpError(409, 'CAMPANHA_JA_DISPARADA', 'Campanha já disparada: não pode mais ser alterada');
+  return campaign;
 }
 
 function refreshCampaignMetrics(campaign: Campaign): Campaign {
@@ -1626,9 +1650,12 @@ export const mockApi: BaluarteApi = {
     if (!['urgency', 'authority', 'curiosity'].includes(input.template))
       throw new HttpError(400, 'TEMPLATE_OBRIGATORIO', 'Template é obrigatório');
     if (!input.targetGroup?.trim()) throw new HttpError(400, 'GRUPO_OBRIGATORIO', 'Grupo-alvo é obrigatório');
-    const scheduledAt = new Date(input.scheduledAt);
+    // W05: como o servidor, "enviar agora" ignora a data; agendada precisa de data futura.
+    const scheduledAt = input.sendNow ? new Date() : new Date(input.scheduledAt);
     if (Number.isNaN(scheduledAt.getTime()))
       throw new HttpError(400, 'AGENDAMENTO_INVALIDO', 'Data de agendamento inválida');
+    if (!input.sendNow && scheduledAt.getTime() <= Date.now())
+      throw new HttpError(422, 'AGENDAMENTO_INVALIDO', 'O agendamento deve ser em uma data e hora futuras');
     const recipients = (input.recipients ?? []).map((r) => r.trim().toLowerCase()).filter(Boolean);
     if (recipients.length === 0)
       throw new HttpError(400, 'DESTINATARIOS_OBRIGATORIOS', 'Informe ao menos um destinatário');
@@ -1673,9 +1700,10 @@ export const mockApi: BaluarteApi = {
       name,
       template: input.template,
       targetGroup: input.targetGroup.trim(),
-      status: 'scheduled',
+      status: input.sendNow ? 'active' : 'scheduled',
       scheduledAt: scheduledAt.toISOString(),
-      startedAt: null,
+      startedAt: input.sendNow ? scheduledAt.toISOString() : null,
+      schedule: input.sendNow ? null : pendingSchedule(scheduledAt.toISOString()),
       endedAt: null,
       createdBy: user.name,
       createdAt: nowIso(),
@@ -1708,7 +1736,8 @@ export const mockApi: BaluarteApi = {
             .replace(/\b\w/g, (c) => c.toUpperCase()) ?? email,
         email,
         department: campaign.targetGroup,
-        sentAt: null,
+        // "Enviar agora": o e-mail simulado sai na criação, como na API.
+        sentAt: input.sendNow ? campaign.scheduledAt : null,
         openedAt: null,
         clickedAt: null,
         submittedAt: null,
@@ -1719,11 +1748,49 @@ export const mockApi: BaluarteApi = {
     }
     pushTimeline({
       kind: 'campaign',
-      title: 'Campanha agendada',
+      title: input.sendNow ? 'Campanha enviada' : 'Campanha agendada',
       description: `${campaign.name} — ${campaign.targetGroup}`,
       href: `/campaigns/${campaign.id}`,
     });
     return clone(campaign);
+  },
+
+  // W05: editar e cancelar a campanha agendada (o mock não dispara sozinho: fica agendada).
+  async updateScheduledCampaign(id: string, update: CampaignScheduleUpdate): Promise<CampaignReport> {
+    await delay();
+    const user = requireUser();
+    requireRole(user, ['admin', 'analyst']);
+    const campaign = pendingCampaign(id);
+    if (update.name !== undefined) {
+      if (!update.name.trim()) throw new HttpError(400, 'NOME_OBRIGATORIO', 'Nome da campanha inválido');
+      campaign.name = update.name.trim();
+    }
+    if (update.template !== undefined) campaign.template = update.template;
+    if (update.scheduledAt !== undefined) {
+      const at = new Date(update.scheduledAt);
+      if (Number.isNaN(at.getTime()) || at.getTime() <= Date.now())
+        throw new HttpError(422, 'AGENDAMENTO_INVALIDO', 'O agendamento deve ser em uma data e hora futuras');
+      campaign.scheduledAt = at.toISOString();
+      campaign.schedule = pendingSchedule(campaign.scheduledAt);
+    }
+    return mockApi.getCampaignReport(id);
+  },
+
+  async cancelScheduledCampaign(id: string): Promise<CampaignReport> {
+    await delay();
+    const user = requireUser();
+    requireRole(user, ['admin', 'analyst']);
+    const campaign = pendingCampaign(id);
+    const now = nowIso();
+    campaign.status = 'cancelled';
+    campaign.schedule = { ...campaign.schedule!, cancelledAt: now, cancelReason: 'manual', pending: false };
+    pushTimeline({
+      kind: 'campaign',
+      title: 'Campanha cancelada',
+      description: campaign.name,
+      href: `/campaigns/${campaign.id}`,
+    });
+    return mockApi.getCampaignReport(id);
   },
 
   // ---- Treinamento ----

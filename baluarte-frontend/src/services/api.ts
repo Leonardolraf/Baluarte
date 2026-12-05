@@ -25,6 +25,7 @@ import type {
   Campaign,
   CampaignFilters,
   CampaignInput,
+  CampaignScheduleUpdate,
   CampaignReport,
   ChangePasswordInput,
   CreatedUser,
@@ -76,6 +77,7 @@ import { tokenStorage } from '@/lib/storage';
 import {
   fromAssetInput,
   fromCampaignInput,
+  fromCampaignScheduleUpdate,
   fromNotificationPreferences,
   fromUserInput,
   toAccountLink,
@@ -660,24 +662,45 @@ export const realApi: BaluarteApi = {
       destinatarios?: string[];
       template: string;
       status: string;
+      emailsEnviados?: number;
+      agendadaPara?: string | null;
     }>({
       method: 'POST',
       url: '/campaigns',
       data: payload,
     });
-    return {
-      ...toCampaign({
-        id: raw.idCampanha,
-        nome: raw.nome,
-        template: raw.template,
-        status: raw.status,
-        destinatarios: raw.destinatarios?.length ?? payload.destinatarios.length,
-        taxaClique: 0,
-        criadoEm: new Date().toISOString(),
+    const created = toCampaign({
+      id: raw.idCampanha,
+      nome: raw.nome,
+      template: raw.template,
+      status: raw.status,
+      destinatarios: raw.destinatarios?.length ?? payload.destinatarios.length,
+      enviados: raw.emailsEnviados,
+      taxaClique: 0,
+      criadoEm: new Date().toISOString(),
+      agendadaPara: raw.agendadaPara ?? null,
+    });
+    // A data que o servidor gravou; sem ela (API anterior ao W05), a do formulário, como antes.
+    return { ...created, targetGroup: input.targetGroup, scheduledAt: raw.agendadaPara ?? input.scheduledAt };
+  },
+
+  async updateScheduledCampaign(id: string, update: CampaignScheduleUpdate): Promise<CampaignReport> {
+    return toCampaignReport(
+      await request<BackendCampaignReport>({
+        method: 'PATCH',
+        url: `/campanhas/${encodeURIComponent(id)}`,
+        data: fromCampaignScheduleUpdate(update),
       }),
-      targetGroup: input.targetGroup,
-      scheduledAt: input.scheduledAt,
-    };
+    );
+  },
+
+  async cancelScheduledCampaign(id: string): Promise<CampaignReport> {
+    return toCampaignReport(
+      await request<BackendCampaignReport>({
+        method: 'POST',
+        url: `/campanhas/${encodeURIComponent(id)}/cancelamento`,
+      }),
+    );
   },
 
   async listEligibleRecipients(filter: EligibleRecipientsFilter): Promise<EligibleRecipientsResponse> {

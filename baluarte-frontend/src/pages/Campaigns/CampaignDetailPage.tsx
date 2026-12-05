@@ -3,6 +3,8 @@ import { useParams } from 'react-router-dom';
 import type {
   Campaign,
   CampaignAttachments,
+  CampaignCancelReason,
+  CampaignSchedule,
   CampaignMetrics,
   CampaignRecipient,
   CampaignReport,
@@ -12,6 +14,9 @@ import type {
 } from '@/types';
 import { api } from '@/services/api';
 import { useAsync } from '@/hooks/useAsync';
+import { errorMessage } from '@/lib/errors';
+import { toDateTimeLocalValue } from '@/lib/format';
+import { notify, trackOperation } from '@/store/uiStore';
 import { usePagination } from '@/hooks/usePagination';
 import { cn } from '@/lib/cn';
 import { formatDateTime, formatNumber, formatPercent, formatRelative } from '@/lib/format';
@@ -32,6 +37,7 @@ import {
   clickRateSeverity,
 } from '@/lib/severity';
 import {
+  Button,
   Card,
   CircularGauge,
   EmptyState,
@@ -163,6 +169,155 @@ function SummaryCard({ campaign }: { campaign: Campaign }) {
   return (
     <Card title="Resumo">
       <KeyValueList items={items} columns={2} />
+    </Card>
+  );
+}
+
+// ---- Agendamento (W05) ------------------------------------------------------
+
+const CANCEL_REASON_LABEL: Record<CampaignCancelReason, string> = {
+  manual: 'cancelada manualmente antes do disparo',
+  no_eligible_recipients: 'nenhum destinatário era elegível na hora do disparo',
+  mass_send_confirmation: 'envio em massa sem a confirmação registrada no agendamento',
+};
+
+/** Atraso legível ("3 min", "2 h 5 min"); só aparece acima de 1 minuto. */
+function formatDispatchDelay(seconds: number): string {
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest ? `${hours} h ${rest} min` : `${hours} h`;
+}
+
+function ScheduleCard({
+  campaignId,
+  schedule,
+  onChanged,
+}: {
+  campaignId: string;
+  schedule: CampaignSchedule;
+  onChanged: () => void;
+}) {
+  const [when, setWhen] = useState(() => toDateTimeLocalValue(new Date(schedule.at)));
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function run(operation: () => Promise<unknown>, success: string) {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await trackOperation(operation());
+      notify.success(success);
+      setConfirming(false);
+      onChanged();
+    } catch (err) {
+      // 409: o disparo ganhou a corrida (ou já foi cancelada); a tela recarrega o estado real.
+      setProblem(errorMessage(err));
+      onChanged();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function reschedule() {
+    const date = new Date(when);
+    if (!when || Number.isNaN(date.getTime()) || date.getTime() <= Date.now()) {
+      setProblem('Informe uma data e hora futuras.');
+      return;
+    }
+    void run(
+      () => api.updateScheduledCampaign(campaignId, { scheduledAt: date.toISOString() }),
+      'Campanha remarcada',
+    );
+  }
+
+  const delayed = schedule.delaySeconds !== null && schedule.delaySeconds >= 60;
+
+  return (
+    <Card title="Agendamento" subtitle="O servidor dispara a campanha sozinho na data marcada">
+      <div className="space-y-4 text-sm" data-testid="agendamento-campanha">
+        <p className="text-slate-600 dark:text-slate-300">
+          Marcada para <strong className="text-ink dark:text-white">{formatDateTime(schedule.at)}</strong>
+        </p>
+
+        {schedule.dispatchedAt && !schedule.cancelledAt && (
+          <p className="text-slate-600 dark:text-slate-300" data-testid="disparo-campanha">
+            Disparada em {formatDateTime(schedule.dispatchedAt)}
+            {delayed && (
+              <span className="ml-1 font-medium text-amber-700 dark:text-amber-300">
+                (atraso de {formatDispatchDelay(schedule.delaySeconds!)}: o servidor estava fora do ar na
+                hora)
+              </span>
+            )}
+          </p>
+        )}
+
+        {schedule.cancelledAt && (
+          <p className="text-slate-600 dark:text-slate-300" data-testid="cancelamento-campanha">
+            Cancelada em {formatDateTime(schedule.cancelledAt)}
+            {schedule.cancelReason && `: ${CANCEL_REASON_LABEL[schedule.cancelReason]}`}. Nenhum e-mail foi
+            enviado.
+          </p>
+        )}
+
+        {schedule.pending && (
+          <>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+              <FormField label="Remarcar para" htmlFor="remarcar" className="flex-1">
+                <Input
+                  id="remarcar"
+                  type="datetime-local"
+                  min={toDateTimeLocalValue(new Date())}
+                  value={when}
+                  onChange={(e) => setWhen(e.target.value)}
+                  disabled={busy}
+                />
+              </FormField>
+              <Button variant="outline" onClick={reschedule} loading={busy && !confirming} disabled={busy}>
+                Salvar nova data
+              </Button>
+            </div>
+
+            {confirming ? (
+              <div
+                role="alertdialog"
+                aria-labelledby="cancelar-campanha-titulo"
+                className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-500/40 dark:bg-amber-500/10"
+              >
+                <p id="cancelar-campanha-titulo" className="font-medium text-amber-900 dark:text-amber-200">
+                  Cancelar esta campanha? Nenhum e-mail será enviado, e não dá para desfazer.
+                </p>
+                <div className="mt-3 flex gap-2">
+                  <Button
+                    variant="danger"
+                    loading={busy}
+                    onClick={() =>
+                      void run(() => api.cancelScheduledCampaign(campaignId), 'Campanha cancelada')
+                    }
+                  >
+                    Confirmar cancelamento
+                  </Button>
+                  <Button variant="ghost" onClick={() => setConfirming(false)} disabled={busy}>
+                    Voltar
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button variant="danger" onClick={() => setConfirming(true)} disabled={busy}>
+                Cancelar campanha
+              </Button>
+            )}
+          </>
+        )}
+
+        {problem && (
+          <p role="alert" className="text-xs font-medium text-red-700 dark:text-red-300">
+            {problem}
+          </p>
+        )}
+      </div>
     </Card>
   );
 }
@@ -685,6 +840,14 @@ export default function CampaignDetailPage() {
       />
 
       <div className="space-y-6">
+        {campaign.schedule && (
+          <ScheduleCard
+            campaignId={campaign.id}
+            schedule={campaign.schedule}
+            onChanged={() => void reload()}
+          />
+        )}
+
         <KpiRow metrics={campaign.metrics} />
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">

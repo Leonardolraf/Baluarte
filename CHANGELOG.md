@@ -2,6 +2,31 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — Agendamento e disparo automático de campanhas (W05)
+
+O status `AGENDADA` existia, mas toda campanha saía na criação, e o formulário já pedia "Agendar
+para" sem que a API usasse a data. Agora `POST /campaigns` aceita `agendarPara` (ISO 8601 com
+fuso, no futuro, até 365 dias) e a campanha sai sozinha quando chega a hora.
+- **Disparo uma vez só:** `services/disparoCampanha.service.ts` reivindica as vencidas com
+  `FOR UPDATE SKIP LOCKED` e grava `disparadaEm` com o relógio do banco lido depois da trava (DT10).
+  Garantia de no máximo uma vez: sem reenvio automático se o processo cair no meio.
+- **Regras no disparo:** elegibilidade da hora (`elegivelParaCampanha`), confirmação de envio em
+  massa registrada no agendamento (sem ela, e com a trava exigindo, cancela com o motivo), token do
+  link gerado só no disparo, auditoria sem autor com o atraso.
+- **Quem dispara:** worker no `server.ts` a cada 30 s (`CAMPANHA_DISPARO_AUTOMATICO=0` desliga,
+  `CAMPANHA_DISPARO_INTERVALO_MS` muda o intervalo) e, como fallback para a API serverless, as
+  leituras de `GET /campanhas`, `GET /campanhas/:id` e `GET /dashboard`.
+- **Antes da hora:** `PATCH /campanhas/:id` (nome, template, data) e
+  `POST /campanhas/:id/cancelamento`; depois do disparo, 409. Status derivado `CANCELADA`.
+- **Banco:** migration `20261204120000_agendamento_campanha`, só aditiva (`agendadaPara`,
+  `disparadaEm`, `canceladaEm`, `motivoCancelamento`, `envioConfirmado`, com CHECKs).
+- **Frontend:** "Agendar" ou "Enviar agora" no formulário; cartão "Agendamento" no detalhe
+  (remarcar, cancelar com confirmação, atraso e motivo); mock e adapters com os campos novos.
+- **Testes:** backend `tests/campanha-agendamento.test.ts` (18: 12 disparadores em paralelo, corrida
+  entre cancelar e disparar, atraso, elegibilidade e trava de massa na hora, leitura como fallback,
+  RBAC) e `tests/unidade/campanha-agendamento.test.ts` (10). Frontend: Vitest (adapters, API real e
+  mock, formulário, cartão do detalhe), Playwright mock (remarcar e cancelar; enviar agora) e o
+  teste real de campanha (agenda de verdade e cancela pela tela).
 ## 2026-12-05 — API REST externa com token de acesso (W03, US-014)
 
 O Administrador gera tokens para integrações (SIEM, planilhas, scripts) lerem o Baluarte sem a

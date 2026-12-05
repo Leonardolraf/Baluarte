@@ -1446,6 +1446,15 @@ export const MOCK_CAMPAIGNS: Campaign[] = [
     endedAt: null,
     createdBy: CREATOR_ADMIN,
     createdAt: daysAgo(3),
+    // W05: agendada de verdade, esperando o disparo (dá para remarcar ou cancelar).
+    schedule: {
+      at: daysAgo(-25),
+      dispatchedAt: null,
+      delaySeconds: null,
+      cancelledAt: null,
+      cancelReason: null,
+      pending: true,
+    },
     metrics: {
       recipients: 24,
       sent: 0,

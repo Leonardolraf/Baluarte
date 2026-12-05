@@ -258,6 +258,17 @@ model Campaign {
   status   String          @default("AGENDADA") // CHECK: AGENDADA | ATIVA | ENCERRADA
   criadoEm DateTime        @default(now())
   eventos  CampaignEvent[]
+  // Agendamento (W05). Sem `agendadaPara`, a campanha sai na criacao, como sempre. Com ele,
+  // o disparo automatico (services/disparoCampanha.service.ts) reivindica a campanha vencida
+  // gravando `disparadaEm` (relogio do banco, lido depois da trava) e so entao envia.
+  agendadaPara       DateTime?
+  disparadaEm        DateTime? // CHECK: so com agendadaPara
+  canceladaEm        DateTime? // CHECK: junto com motivoCancelamento
+  motivoCancelamento String?   // CHECK: MANUAL | SEM_DESTINATARIOS_ELEGIVEIS | CONFIRMACAO_ENVIO_EM_MASSA
+  // `confirmarEnvioTotal: true` registrado no agendamento: na hora do disparo nao ha quem confirme.
+  envioConfirmado    Boolean   @default(false)
+
+  @@index([agendadaPara])
 }
 
 // Um evento por destinatario da campanha: e a tabela de ligacao Campaign <-> User.

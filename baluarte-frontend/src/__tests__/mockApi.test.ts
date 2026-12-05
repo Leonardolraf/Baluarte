@@ -402,7 +402,7 @@ describe('mockApi — campanhas e treinamento', () => {
       name: 'Teste',
       template: 'urgency' as const,
       targetGroup: 'TI',
-      scheduledAt: '2026-12-01T09:00:00.000Z',
+      scheduledAt: new Date(Date.now() + 86_400_000).toISOString(),
     };
     await expectHttp(mockApi.createCampaign({ ...base, recipients: [] }), 400, 'DESTINATARIOS_OBRIGATORIOS');
     await expectHttp(
@@ -421,6 +421,16 @@ describe('mockApi — campanhas e treinamento', () => {
       400,
       'AGENDAMENTO_INVALIDO',
     );
+    // W05: como o servidor, agendamento no passado é 422.
+    await expectHttp(
+      mockApi.createCampaign({
+        ...base,
+        scheduledAt: '2020-01-01T00:00:00.000Z',
+        recipients: ['a@empresa.com'],
+      }),
+      422,
+      'AGENDAMENTO_INVALIDO',
+    );
     const created = await mockApi.createCampaign({
       ...base,
       recipients: ['A@empresa.com', 'a@empresa.com', 'b@empresa.com'],
@@ -431,6 +441,42 @@ describe('mockApi — campanhas e treinamento', () => {
     expect(report.recipients).toHaveLength(2); // e-mails deduplicados sem distinguir caixa
     expect(report.campaign.metrics.sent).toBe(0);
     expect(report.recipients.every((r) => r.sentAt === null)).toBe(true);
+  });
+
+  it('W05: enviar agora sai na criação; agendada remarca e cancela antes do disparo', async () => {
+    await loginAs('analyst');
+    const base = {
+      name: 'W05',
+      template: 'urgency' as const,
+      targetGroup: 'TI',
+      recipients: ['a@empresa.com'],
+    };
+    const agora = await mockApi.createCampaign({ ...base, scheduledAt: '', sendNow: true });
+    expect(agora.status).toBe('active');
+    expect(agora.schedule).toBeNull();
+    expect((await mockApi.getCampaignReport(agora.id)).campaign.metrics.sent).toBe(1);
+    await expectHttp(mockApi.cancelScheduledCampaign(agora.id), 409, 'CAMPANHA_SEM_AGENDAMENTO');
+
+    const quando = new Date(Date.now() + 86_400_000).toISOString();
+    const agendada = await mockApi.createCampaign({ ...base, scheduledAt: quando });
+    expect(agendada.schedule).toMatchObject({ at: quando, pending: true });
+    const nova = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const remarcada = await mockApi.updateScheduledCampaign(agendada.id, { scheduledAt: nova });
+    expect(remarcada.campaign.schedule?.at).toBe(nova);
+    await expectHttp(
+      mockApi.updateScheduledCampaign(agendada.id, { scheduledAt: '2020-01-01T00:00:00.000Z' }),
+      422,
+      'AGENDAMENTO_INVALIDO',
+    );
+    const cancelada = await mockApi.cancelScheduledCampaign(agendada.id);
+    expect(cancelada.campaign.status).toBe('cancelled');
+    expect(cancelada.campaign.schedule).toMatchObject({ pending: false, cancelReason: 'manual' });
+    await expectHttp(mockApi.cancelScheduledCampaign(agendada.id), 409, 'CAMPANHA_CANCELADA');
+    await expectHttp(
+      mockApi.updateScheduledCampaign('nao-existe', { name: 'x' }),
+      404,
+      'CAMPANHA_NAO_ENCONTRADA',
+    );
   });
 
   it('conclui treinamento uma única vez e reflete no dashboard', async () => {
@@ -484,7 +530,7 @@ describe('mockApi — destinatários elegíveis da campanha', () => {
       name: 'Massa',
       template: 'urgency' as const,
       targetGroup: 'Todos',
-      scheduledAt: new Date().toISOString(),
+      scheduledAt: new Date(Date.now() + 86_400_000).toISOString(),
     };
     await expectHttp(
       mockApi.createCampaign({ ...base, recipients: ['marina.costa@empresa.com'] }),
