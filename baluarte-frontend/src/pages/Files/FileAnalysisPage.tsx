@@ -23,6 +23,7 @@ import { api, FILE_SCAN_PAGE_SIZE } from '@/services/api';
 import { useAsync } from '@/hooks/useAsync';
 import { useAuth } from '@/contexts/useAuth';
 import { cn } from '@/lib/cn';
+import { isHttpError } from '@/lib/errors';
 import { copyToClipboard } from '@/lib/clipboard';
 import {
   CLEAN_VERDICT,
@@ -466,6 +467,9 @@ export default function FileAnalysisPage() {
 
   useEffect(() => {
     if (preselected.current || (!received.data && !received.error)) return;
+    // Gate de ciência (403 CIENCIA_AVISO_PENDENTE): a tela está saindo para o aviso e volta com a
+    // mesma query depois dele. Consumir `?link=`/`?campanha=` aqui apagaria a campanha da volta.
+    if (isHttpError(received.error) && received.error.code === 'CIENCIA_AVISO_PENDENTE') return;
     preselected.current = true;
     const items = received.data?.items ?? [];
     const wanted = items.some((c) => c.id === initialEvent) ? initialEvent : (received.data?.selected ?? '');

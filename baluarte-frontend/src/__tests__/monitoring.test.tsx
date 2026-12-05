@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, useRoutes } from 'react-router-dom';
+import { MemoryRouter, useLocation, useRoutes } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuthUser, RBACRole } from '@/types';
 import { AuthProvider } from '@/contexts/AuthContext';
@@ -234,6 +234,32 @@ describe('gate de ciência do servidor (403 CIENCIA_AVISO_PENDENTE)', () => {
     await user.click(await screen.findByRole('button', { name: 'Li e estou ciente' }, FIND));
     // O mesmo token ja vale depois da ciencia: a pessoa volta para onde estava.
     expect(await screen.findByRole('heading', { name: 'Visão geral de risco' }, FIND)).toBeInTheDocument();
+  });
+
+  it('a volta depois da ciência leva a query e o hash junto (o ?link= do anexo de campanha, B23)', async () => {
+    const user = userEvent.setup();
+    const signedIn = signIn('collaborator');
+    function LocalAtual() {
+      const local = useLocation();
+      return <output data-testid="local-atual">{`${local.pathname}${local.search}${local.hash}`}</output>;
+    }
+    render(
+      <MemoryRouter initialEntries={['/dashboard?link=tok-123#topo']}>
+        <AuthProvider
+          initialSession={{ status: 'authenticated', token: tokenStorage.get(), user: signedIn }}
+          revalidateOnMount={false}
+        >
+          <AppRoutes />
+          <LocalAtual />
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('heading', { name: 'Visão geral de risco' }, FIND);
+    exigirCiencia();
+    await user.click(await screen.findByRole('button', { name: 'Li e estou ciente' }, FIND));
+    await waitFor(() =>
+      expect(screen.getByTestId('local-atual')).toHaveTextContent('/dashboard?link=tok-123#topo'),
+    );
   });
 
   it('quem abre o aviso pelo menu não vê a cobrança do gate', async () => {
