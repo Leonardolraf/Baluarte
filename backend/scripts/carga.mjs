@@ -3,7 +3,7 @@
 //   1. banco descartável no Postgres local (DATABASE_URL do backend/.env com outro nome de banco,
 //      padrão baluarte_carga): `prisma migrate reset` + seed + seed:demo + seed:carga (massa com
 //      1.200 achados a mais, para a lista paginada e o PDF terem volume);
-//   2. API numa porta própria (padrão 8100) com NODE_ENV=production, JWT_SECRET gerado na hora,
+//   2. API numa porta própria (padrão 8100) com NODE_ENV=production, chave RSA do JWT gerada na hora (W07),
 //      e-mail desligado e serviços externos apontando para um endereço local morto;
 //   3. cenários com o autocannon (versão fixa em devDependencies): dashboard, vulnerabilidades
 //      paginadas e ativos com 200 conexões simultâneas (os "200 usuários" do RNF-004), PDF do
@@ -27,7 +27,7 @@
 //   CARGA_CONEXOES_LOGIN (50)  CARGA_KEEP_DB=1 mantém o banco no fim (para investigar).
 import autocannon from 'autocannon';
 import { spawn, spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { cpus, release, tmpdir, totalmem, type as tipoSo } from 'node:os';
@@ -199,7 +199,8 @@ async function iniciarApi() {
       // DT28: em produção a API exige um domínio válido e recusa @empresa.com (o do backend/.env local).
       // A carga não cria campanha; o domínio reservado (RFC 2606) só cumpre a exigência.
       DOMINIO_INTERNO: '@baluarte.test',
-      JWT_SECRET: randomBytes(32).toString('hex'),
+      JWT_PRIVATE_KEY: generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({ type: 'pkcs8', format: 'pem' }),
+      JWT_PRIVATE_KEY_FILE: '',
       // Nada sai da máquina: sem e-mail, sem VirusTotal/OSV/NVD, sem ClamAV, sem agente.
       SMTP_HOST: '',
       BREVO_API_KEY: '',

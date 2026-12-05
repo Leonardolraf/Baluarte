@@ -2,6 +2,24 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-04 — JWT assinado com RS256 (W07)
+
+O DRS pede RS256 e o build entregue (`a7ee5f4`) assinava com HS256 e o `JWT_SECRET`. Agora o
+token de sessão é RS256 (`services/token.service.ts`): a chave privada RSA (2048+ bits) só existe
+no servidor, vinda de `JWT_PRIVATE_KEY` (PEM, aceita `\n` literal) ou `JWT_PRIVATE_KEY_FILE`; no
+Docker, sem as duas, o entrypoint gera `/data/jwt-private.pem` na primeira subida (o `jwt.secret`
+não é mais gerado). O cabeçalho leva o `kid`, impressão digital RFC 7638 da chave pública, e a
+verificação aceita só RS256 com `kid` conhecido: `alg=none`, HS256 assinado com a chave pública
+como segredo, RS384/RS512/PS256 com a chave certa e `kid` desconhecido ou ausente são recusados.
+Rotação por `JWT_CHAVES_PUBLICAS_ANTERIORES`. `validarSegredoJwt` virou `validarChavesJwt`: em
+produção a API (servidor e função serverless) não sobe sem chave RSA válida. Transição: com
+`JWT_HS256_ACEITAR_ATE` no futuro (no máximo 24 h em produção) os tokens HS256 antigos valem até a
+data, conferidos só com o `JWT_SECRET`, e a renovação já devolve RS256; sem a variável (padrão),
+todos fazem login de novo uma vez. Testes: `tests/unidade/token-rs256.test.ts` (novo), entrypoint,
+subida em produção e pentest em `tests/seguranca/autorizacao.test.ts`; os testes que forjavam token
+com o segredo passam a assinar com a chave de teste (`assinarComoServidor` em `tests/helpers.ts`).
+Os scripts de carga e do e2e real geram a chave na hora. A VM segue em `a7ee5f4` até o release.
+
 ## 2026-12-04 — E-mail transacional pelo SendGrid (W08)
 
 O DRS previa o SendGrid em produção. A Email Policy da Twilio (09/04/2026) proíbe *"simulated

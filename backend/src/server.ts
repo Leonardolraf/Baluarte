@@ -1,11 +1,11 @@
 import 'dotenv/config';
 import { app } from './app.js';
 import { escutar } from './config/servidorHttp.js';
-import { validarSegredoJwt } from './services/token.service.js';
+import { validarChavesJwt } from './services/token.service.js';
 import { validarDominioInterno } from './models/dominio.model.js';
 
-// Em producao, sem JWT_SECRET adequado ou sem DOMINIO_INTERNO valido (DT28) o processo nem sobe.
-validarSegredoJwt();
+// Em producao, sem chave RSA do JWT adequada ou sem DOMINIO_INTERNO valido (DT28) o processo nem sobe.
+validarChavesJwt();
 validarDominioInterno();
 
 const PORT = Number(process.env.PORT) || 8080;

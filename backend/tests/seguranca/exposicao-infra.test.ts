@@ -67,8 +67,9 @@ function planificar(obj: unknown): { chaves: string[]; textos: string[] } {
   return { chaves, textos };
 }
 
-// O segredo do JWT usado nos testes (definido por prepararBanco).
+// O segredo HS256 antigo e um trecho da chave privada RSA do JWT (W07), definidos por prepararBanco.
 const SEGREDO_JWT = 'segredo-somente-para-testes';
+const TRECHO_CHAVE_PRIVADA = (process.env.JWT_PRIVATE_KEY ?? '').split('\n')[5] ?? '';
 const PREFIXOS_BCRYPT = ['$2a$', '$2b$', '$2y$'];
 const SENHAS_EM_CLARO = [SENHA_CONTA, ADMIN.senha, ANALISTA.senha, 'Mudar@123'];
 
@@ -81,6 +82,7 @@ function semSegredos(body: unknown, contexto: string): void {
   for (const t of textos) {
     assert.ok(!PREFIXOS_BCRYPT.some((p) => t.startsWith(p)), `${contexto}: vazou um hash bcrypt no corpo`);
     assert.ok(!t.includes(SEGREDO_JWT), `${contexto}: vazou o segredo do JWT no corpo`);
+    assert.ok(TRECHO_CHAVE_PRIVADA.length > 40 && !t.includes(TRECHO_CHAVE_PRIVADA), `${contexto}: vazou a chave privada do JWT no corpo`);
     for (const senha of SENHAS_EM_CLARO) {
       assert.ok(t !== senha, `${contexto}: vazou uma senha em claro ("${senha}") no corpo`);
     }
@@ -283,7 +285,7 @@ describe('nenhuma resposta vaza segredo ou dado sensivel', () => {
     const r = await chamar('GET', '/configuracoes/seguranca', { token: analista });
     assert.equal(r.status, 200);
     // Metadado de algoritmo pode aparecer; o VALOR do segredo, nunca.
-    assert.equal(r.body.dados.sessao.algoritmoToken, 'JWT HS256');
+    assert.equal(r.body.dados.sessao.algoritmoToken, 'JWT RS256');
     semSegredos(r.body, 'GET /configuracoes/seguranca');
   });
 

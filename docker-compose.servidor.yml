@@ -4,7 +4,8 @@
 #   docker compose -f docker-compose.yml -f docker-compose.servidor.yml --profile antivirus up -d --build backend clamav
 # Nenhum segredo neste arquivo: tudo vem do .env da raiz (fora do git). Variáveis lidas aqui:
 #   POSTGRES_PASSWORD (obrigatória), OSQUERY_ENROLL_SECRET, DOMINIO_INTERNO, TRUST_PROXY,
-#   CAMPANHA_SEM_TRAVA_DOMINIO, EXIGIR_FUNNEL.
+#   CAMPANHA_SEM_TRAVA_DOMINIO, EXIGIR_FUNNEL, JWT_PRIVATE_KEY, e JWT_HS256_ACEITAR_ATE e
+#   JWT_SECRET (só na transição do W07).
 # DOMINIO_INTERNO pode liberar endereços de pessoas (DT19); por isso fica só no .env, nunca aqui (DT20).
 #
 # Memória por serviço (DT36). Sem limite, um serviço que cresce pode tomar a VM inteira (7,8 GiB,
@@ -71,6 +72,13 @@ services:
       # suítes e plano B não têm o cabeçalho). A VM liga pelo .env; sem esta linha o valor do .env
       # não chega ao container. Qualquer valor fora de vazio/0/1 impede a API de subir.
       - EXIGIR_FUNNEL=${EXIGIR_FUNNEL:-}
+      # W07: JWT RS256. A chave privada RSA (PEM numa linha, com \n) vem só do .env da VM; vazia,
+      # o entrypoint usa a do volume (/data/jwt-private.pem). Na produção a API não sobe sem chave.
+      - JWT_PRIVATE_KEY=${JWT_PRIVATE_KEY:-}
+      - JWT_CHAVES_PUBLICAS_ANTERIORES=${JWT_CHAVES_PUBLICAS_ANTERIORES:-}
+      # Transição: tokens HS256 de antes do release valem até esta data (no máximo 24 h depois da
+      # subida). Depois do prazo, tirar esta variável e o JWT_SECRET do .env.
+      - JWT_HS256_ACEITAR_ATE=${JWT_HS256_ACEITAR_ATE:-}
   db:
     image: postgres:17-alpine   # mesmo major do Supabase de onde veio o dump (restaurar um 17 num 16 falha)
     restart: unless-stopped

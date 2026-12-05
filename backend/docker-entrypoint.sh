@@ -1,7 +1,7 @@
 #!/bin/sh
 # Entrypoint da API no Docker.
-#  - JWT_SECRET: se não vier do ambiente, gera um aleatório e guarda no volume /data
-#    (tokens continuam válidos entre reinícios; nada de segredo fixo na imagem);
+#  - chave do JWT (RS256, W07): sem JWT_PRIVATE_KEY/JWT_PRIVATE_KEY_FILE, gera uma no volume
+#    /data (jwt-private.pem) na primeira subida; nada de chave fixa na imagem;
 #  - aplica as migrations no PostgreSQL (`migrate deploy`: só aplica o que falta, nunca apaga);
 #  - seeds DESLIGADOS por omissão (DT28). Só rodam se pedidos explicitamente, e cada um só
 #    na PRIMEIRA subida bem-sucedida com aquele volume /data (marcador próprio):
@@ -9,7 +9,7 @@
 #                         ativos e departamentos do contrato da N2 AT1; Newman/Robot precisam dele);
 #      SEED_DEMO=1     -> `seed:demo` (dados de demonstração; faz deleteMany e recria contas
 #                         com senhas aleatórias novas, gravadas em $DATA_DIR/senhas-demo.txt,
-#                         ao lado do jwt.secret: nada de senha fixa na imagem, DT32).
+#                         ao lado da chave do JWT: nada de senha fixa na imagem, DT32).
 #  - SEMEAR_PROIBIDO=1 ou NODE_ENV=production com qualquer SEED_*=1: recusa subir (exit 1).
 set -e
 
@@ -40,12 +40,26 @@ fi
 DATA_DIR="${DATA_DIR:-/data}"
 mkdir -p "$DATA_DIR"
 
-if [ -z "${JWT_SECRET:-}" ]; then
-  if [ ! -f "$DATA_DIR/jwt.secret" ]; then
-    head -c 48 /dev/urandom | base64 | tr -d '\n' > "$DATA_DIR/jwt.secret"
-    chmod 600 "$DATA_DIR/jwt.secret"
-    echo "[entrypoint] JWT_SECRET gerado em $DATA_DIR/jwt.secret"
+# JWT RS256 (W07): a chave privada só existe no servidor. Sem JWT_PRIVATE_KEY nem
+# JWT_PRIVATE_KEY_FILE no ambiente, usa a do volume ($DATA_DIR/jwt-private.pem), gerada na
+# primeira subida (RSA 2048, só o dono lê). Tokens continuam válidos entre reinícios.
+if [ -z "${JWT_PRIVATE_KEY:-}" ] && [ -z "${JWT_PRIVATE_KEY_FILE:-}" ]; then
+  if [ ! -s "$DATA_DIR/jwt-private.pem" ]; then
+    (
+      umask 077
+      node -e "process.stdout.write(require('crypto').generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}))" > "$DATA_DIR/jwt-private.pem.tmp"
+      mv "$DATA_DIR/jwt-private.pem.tmp" "$DATA_DIR/jwt-private.pem"
+    )
+    chmod 600 "$DATA_DIR/jwt-private.pem"
+    echo "[entrypoint] chave do JWT (RS256) gerada em $DATA_DIR/jwt-private.pem"
   fi
+  JWT_PRIVATE_KEY_FILE="$DATA_DIR/jwt-private.pem"
+  export JWT_PRIVATE_KEY_FILE
+fi
+
+# Transição do HS256: o jwt.secret que este entrypoint gerava antes do W07 só é lido (nunca
+# mais gerado), e só serve se JWT_HS256_ACEITAR_ATE pedir a janela (ver token.service.ts).
+if [ -z "${JWT_SECRET:-}" ] && [ -f "$DATA_DIR/jwt.secret" ]; then
   JWT_SECRET="$(cat "$DATA_DIR/jwt.secret")"
   export JWT_SECRET
 fi
