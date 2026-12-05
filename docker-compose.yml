@@ -14,7 +14,8 @@
 # Playwright reutiliza se estiver ocupada — a stack Docker e o modo mock convivem.
 # Variáveis num `.env` na raiz (ver .env.example): POSTGRES_PASSWORD (obrigatória), JWT_PRIVATE_KEY, JWT_HS256_ACEITAR_ATE, NODE_ENV,
 # SMTP_*, EMAIL_REMETENTE, SEED_CONTRATO, SEED_DEMO, SEMEAR_PROIBIDO, CORS_ORIGIN, FRONTEND_URL, HTTPS_REDIRECT, HTTPS_PORT, HSTS_MAX_AGE,
-# DOMINIO_INTERNO, VIRUSTOTAL_API_KEY, NVD_API_KEY, CRUZAMENTO_AUTOMATICO.
+# DOMINIO_INTERNO, VIRUSTOTAL_API_KEY, NVD_API_KEY, CRUZAMENTO_AUTOMATICO, VARREDURA_REAL, VARREDURA_REAL_ALVOS,
+# VARREDURA_REAL_FERRAMENTAS, ZAP_API_KEY (perfil varredura-real, W01).
 services:
   # PostgreSQL local. A senha vem do .env da raiz (nunca versionada); sem ela o compose
   # recusa subir. A porta só é publicada em 127.0.0.1: nada de fora da máquina alcança o banco.
@@ -33,6 +34,11 @@ services:
       - db-data:/var/lib/postgresql/data
     ports:
       - "127.0.0.1:5432:5432"
+    # W01: o worker da varredura real fica SO na rede interna `varredura` (sem saida para a
+    # internet); o banco entra nela tambem para o worker gravar. A API e o resto seguem na default.
+    networks:
+      - default
+      - varredura
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U baluarte -d baluarte"]
       interval: 3s
@@ -94,6 +100,12 @@ services:
       # o ClamAV já deu como ameaça. Vazias, valem o catálogo inteiro e só os SHA-256 do ClamAV.
       - AGENTE_MALWARE_PASTAS=${AGENTE_MALWARE_PASTAS:-}
       - AGENTE_MALWARE_HASHES=${AGENTE_MALWARE_HASHES:-}
+      # Varredura web REAL (W01): desligada por omissao. A API so ACEITA o pedido (POST /scans com
+      # modo REAL) com VARREDURA_REAL=1 e o host do ativo em VARREDURA_REAL_ALVOS; quem varre e o
+      # scanner-worker do perfil `varredura-real`, com as MESMAS variaveis. Ver README, "Varredura real".
+      - VARREDURA_REAL=${VARREDURA_REAL:-0}
+      - VARREDURA_REAL_ALVOS=${VARREDURA_REAL_ALVOS:-}
+      - VARREDURA_REAL_FERRAMENTAS=${VARREDURA_REAL_FERRAMENTAS:-}
     # /data guarda só a chave do JWT gerada (jwt-private.pem; o jwt.secret antigo, se houver), os marcadores dos seeds e as senhas do seed:demo
     # (senhas-demo.txt, DT32; os dados ficam no Postgres). Backup do banco (pg_dump) não leva o /data.
     volumes:
@@ -251,6 +263,84 @@ services:
     depends_on:
       backend:
         condition: service_healthy
+
+  # ---- Varredura web REAL (W01) -------------------------------------------------------------
+  # Perfil opcional: `docker compose --profile varredura-real up -d --build`, com no .env da raiz
+  #   VARREDURA_REAL=1
+  #   VARREDURA_REAL_ALVOS=http://juice-shop.baluarte.test:3000
+  #   ZAP_API_KEY=<texto aleatorio longo; ex.: openssl rand -hex 24>
+  # Seguro por omissao: sem VARREDURA_REAL=1 o worker recusa subir e a API recusa o modo real;
+  # sem ZAP_API_KEY o ZAP recusa subir. Os tres servicos ficam SO na rede `varredura`, que e
+  # `internal: true` (sem rota para fora da maquina): mesmo com a allowlist errada, o ZAP e o
+  # Nuclei nao alcancam terceiros. Nenhuma porta deles e publicada no host.
+  # Memoria: o ZAP chega a ~2 GiB e o Juice Shop caiu por falta de memoria sob o Nuclei com 1 GiB
+  # (medido em 04/12/2026); por isso os limites abaixo.
+
+  # Alvo de demonstracao: OWASP Juice Shop, aplicacao vulneravel DE PROPOSITO. Nunca publique a
+  # porta dele. O nome .baluarte.test (RFC 2606) e o host do ativo a cadastrar no Baluarte.
+  juice-shop:
+    image: bkimminich/juice-shop:v20.4.0
+    profiles: ["varredura-real"]
+    environment:
+      - NODE_OPTIONS=--max-old-space-size=2048
+    mem_limit: 3g
+    networks:
+      varredura:
+        aliases:
+          - juice-shop.baluarte.test
+
+  # OWASP ZAP em modo daemon: o worker fala com a API dele (spider + analise passiva). A chave da
+  # API vem do .env (nunca versionada) e vai em cabecalho; -silent desliga as consultas que o ZAP
+  # faz sozinho (atualizacao, novidades).
+  zap:
+    image: zaproxy/zap-stable:2.17.0
+    profiles: ["varredura-real"]
+    environment:
+      - ZAP_API_KEY=${ZAP_API_KEY:-}
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        test -n "$$ZAP_API_KEY" || { echo 'defina ZAP_API_KEY no .env da raiz'; exit 1; };
+        exec zap.sh -daemon -silent -host 0.0.0.0 -port 8090
+        -config api.key="$$ZAP_API_KEY"
+        -config api.addrs.addr.name=.* -config api.addrs.addr.regex=true
+    mem_limit: 3g
+    networks:
+      - varredura
+
+  # O worker: Node (o mesmo codigo do backend) + o binario do Nuclei + os modelos do Nuclei fixos
+  # na imagem (backend/Dockerfile.worker). Uma varredura por vez; nunca na thread da API.
+  scanner-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.worker
+    profiles: ["varredura-real"]
+    environment:
+      - DATABASE_URL=postgresql://baluarte:${POSTGRES_PASSWORD}@db:5432/baluarte?schema=public
+      - DIRECT_URL=postgresql://baluarte:${POSTGRES_PASSWORD}@db:5432/baluarte?schema=public
+      - VARREDURA_REAL=${VARREDURA_REAL:-0}
+      - VARREDURA_REAL_ALVOS=${VARREDURA_REAL_ALVOS:-}
+      - VARREDURA_REAL_FERRAMENTAS=${VARREDURA_REAL_FERRAMENTAS:-}
+      - ZAP_API_URL=http://zap:8090
+      - ZAP_API_KEY=${ZAP_API_KEY:-}
+    # Medido: ~780 MiB com o Nuclei no meio da varredura (Node + Nuclei + modelos).
+    mem_limit: 2g
+    networks:
+      - varredura
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+      zap:
+        condition: service_started
+      juice-shop:
+        condition: service_started
+
+networks:
+  # Rede sem saida (W01): so o banco, o worker, o ZAP e o alvo de demonstracao.
+  varredura:
+    internal: true
 
 volumes:
   clamav-db:

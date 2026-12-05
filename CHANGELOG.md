@@ -2,6 +2,45 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — Varredura web real com OWASP ZAP e Nuclei (W01)
+
+Modo **real** da varredura, ao lado da simulada (decisão de 02/10/2026) e **desligado por omissão**.
+`POST /scans` aceita o campo aditivo `modo` (`SIMULADO`, o padrão, ou `REAL`); a resposta do contrato
+não muda (sempre `EM_FILA`, mesmos campos). A real só é aceita com `VARREDURA_REAL=1` e o host do
+ativo igual ao de uma entrada da allowlist `VARREDURA_REAL_ALVOS` (`http(s)://host[:porta]`; entrada
+fora do formato invalida a lista): senão `422 VARREDURA_REAL_DESLIGADA`, `403 ALVO_NAO_AUTORIZADO`
+ou `503 VARREDURA_REAL_MAL_CONFIGURADA`. Quem varre é um **worker** fora da API (`src/worker.ts`,
+serviço `scanner-worker` do novo perfil `varredura-real` do Compose, imagem `backend/Dockerfile.worker`
+com o Nuclei v3.11.1 e os modelos `nuclei-templates` v10.5.2 fixos por SHA-256): pega a fila com
+`FOR UPDATE SKIP LOCKED`, confere a allowlist de novo, roda o OWASP ZAP 2.17.0 (spider + análise
+passiva, pela API REST do daemon) e o Nuclei (modelos HTTP, sem DoS/fuzz/intrusivos/OAST, sem
+interactsh, 20 req/s), grava progresso e etapa reais com heartbeat e conclui com os achados e o
+evento de criação do histórico numa transação. Achados com CWE, CVE quando o modelo traz, categoria
+OWASP 2021 (etiqueta do ZAP, CVE, lista de CWEs mapeados da OWASP ou etiqueta do Nuclei), evidência
+com ferramenta, regra e URLs, remediação e **nota sempre do vetor CVSS 3.1**; sem vetor publicado, o
+de referência pela severidade da ferramenta (a evidência avisa). ZAP, worker e o alvo de demonstração
+(OWASP Juice Shop v20.4.0, `juice-shop.baluarte.test`) ficam numa rede `internal: true`, sem saída.
+
+**Falha nunca vira "sem achados":** scanner fora, chave do ZAP errada, tempo esgotado, alvo tirado da
+allowlist, worker encerrado ou sem heartbeat por 10 min deixam a varredura `FALHOU` (status novo, só
+no modo real) com o motivo em `erro`. Medido em 04/12/2026 contra o Juice Shop: o Nuclei sai com
+código 0 e nenhum resultado tanto quando o corte de erros por host o encerra em 22% quanto quando o
+alvo cai por falta de memória e ele "chega a 100%" com mais erros que requisições; o worker trata os
+dois como falha. Migration `20261204120000_varredura_real`, só aditiva (colunas novas no `Scan`,
+CHECKs de modo, progresso, etapa, erro e `FALHOU` só no real; nenhuma tabela nova). `GET
+/scans/configuracao` diz à tela se o modo real está ligado. No frontend, `/scans` mostra o modo de
+cada varredura, o motivo da falha e, só com o modo ligado, a opção "Varredura real (OWASP ZAP +
+Nuclei)", habilitada só para host autorizado; o mock mantém o modo real desligado.
+
+Testes: 26 de unidade da conversão com a saída **real** do ZAP e do Nuclei guardada em
+`backend/tests/fixtures/varredura-real/` (238 alertas do ZAP recortados para 3 por tipo; Nuclei
+completo, parado em 22% e com o alvo fora do ar), 16 de integração com um ZAP falso em HTTP e um
+Nuclei falso, o pentest de superfície ajustado (só `config/nuclei.ts` executa processo, sem shell, e
+o grafo de imports da API não chega a ele), 5 no Vitest e 1 Playwright mock. Aceitação opcional
+contra o Juice Shop de verdade (`tests/aceitacao-varredura-real.test.ts`, só com
+`VARREDURA_REAL_ACEITACAO=1`, dentro do contêiner do worker). Limites: só o baseline do ZAP (sem
+varredura ativa nem spider AJAX), sem autenticação no alvo, um worker por ZAP; o modo real não está
+na VM de produção.
 ## 2026-12-05 — Procura de malware nas estações pelo agente (W02)
 
 - **O quê:** o agente osquery procura arquivo malicioso só nas pastas de risco (downloads e

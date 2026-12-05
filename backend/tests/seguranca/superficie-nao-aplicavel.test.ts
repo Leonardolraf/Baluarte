@@ -2,9 +2,14 @@
 // guardada como teste (cartao #13 da lista "Melhorias"). Se alguem introduzir ou tornar
 // alcancavel a superficie, o teste falha e a classe passa a precisar de teste proprio.
 //
-//  - Command injection (OWASP A03): o codigo da API nao executa processo nem shell. Nenhum
-//    arquivo de src/ importa child_process nem chama exec/execSync/execFile/spawn/fork; o
-//    servidor tambem nao avalia codigo (eval, new Function, vm). O agente osquery recebe so as
+//  - Command injection (OWASP A03): o codigo da API nao executa processo nem shell. Desde o W01
+//    ha UM arquivo de src/ que executa processo: config/nuclei.ts, o cliente do Nuclei do worker
+//    da varredura real (src/worker.ts, outro conteiner). A prova de que a API nao o alcanca:
+//      1. so config/nuclei.ts importa child_process e chama spawn, sem shell (binario fixo,
+//         argumentos em lista; o unico valor variavel e a URL da allowlist do operador);
+//      2. o grafo de imports a partir de src/app.ts (a API) nao chega a config/nuclei.ts nem ao
+//         service do worker; so src/worker.ts chega.
+//    O servidor tambem nao avalia codigo (eval, new Function, vm). O agente osquery recebe so as
 //    consultas fixas de QUERIES (models/agente.model.ts), nunca texto vindo de requisicao.
 //  - XXE (OWASP A05): SUPERFICIE PRESENTE, MAS INALCANCAVEL (deixou de ser "nao aplicavel" com
 //    a melhoria #17). Ha um parser de XML no package-lock.json: o saxes 5.0.1 (com o xmlchars),
@@ -61,14 +66,45 @@ function ocorrencias(padrao: RegExp): string[] {
   return achados;
 }
 
-describe('command injection: nao aplicavel (a API nao executa processo)', () => {
-  it('nenhum arquivo de src/ importa child_process (nem por require)', () => {
+/** Arquivos de src/ alcancaveis por import (estatico ou dinamico) a partir de `entrada`. */
+function alcancaveis(entrada: string): Set<string> {
+  const vistos = new Set<string>();
+  const fila = [join(SRC, entrada)];
+  while (fila.length) {
+    const arquivo = fila.pop()!;
+    if (vistos.has(arquivo)) continue;
+    vistos.add(arquivo);
+    const texto = readFileSync(arquivo, 'utf8');
+    for (const m of texto.matchAll(/(?:from\s+|import\s*\(\s*)['"](\.{1,2}\/[^'"]+)\.js['"]/g))
+      fila.push(join(arquivo, '..', `${m[1]}.ts`));
+  }
+  return new Set([...vistos].map((a) => relative(SRC, a).replaceAll('\\', '/')));
+}
+
+const barras = (s: string) => s.replaceAll('\\', '/');
+
+describe('command injection: a API nao executa processo (so o worker da varredura real, W01)', () => {
+  it('so config/nuclei.ts importa child_process (nem por require)', () => {
     assert.ok(arquivosTs(SRC).length > 50, 'sanidade: a varredura encontrou o codigo da API');
-    assert.deepEqual(ocorrencias(/(['"])(node:)?child_process\1/), []);
+    assert.deepEqual(
+      ocorrencias(/(['"])(node:)?child_process\1/).map((o) => barras(o).split(':')[0]),
+      ['src/config/nuclei.ts'],
+    );
   });
 
-  it('nenhuma chamada a exec/execSync/execFile/spawn/spawnSync/fork (RegExp.exec nao conta)', () => {
-    assert.deepEqual(ocorrencias(/(?<![.\w])(exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)\s*\(/), []);
+  it('so uma chamada a processo: spawn em config/nuclei.ts, sem shell (RegExp.exec nao conta)', () => {
+    const chamadas = ocorrencias(/(?<![.\w])(exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)\s*\(/);
+    assert.equal(chamadas.length, 1, chamadas.join('\n'));
+    assert.match(barras(chamadas[0]), /^src\/config\/nuclei\.ts:\d+: const filho = spawn\(binNuclei\(\), args, \{/);
+    assert.doesNotMatch(readFileSync(join(SRC, 'config', 'nuclei.ts'), 'utf8'), /shell\s*:/);
+  });
+
+  it('a API (src/app.ts) nao alcanca o cliente do Nuclei; o worker sim', () => {
+    const api = alcancaveis('app.ts');
+    assert.ok(api.has('routes/varredura.routes.ts') && api.has('config/scannerReal.ts'), 'sanidade: o grafo foi percorrido');
+    assert.equal(api.has('config/nuclei.ts'), false);
+    assert.equal(api.has('services/varreduraReal.service.ts'), false);
+    assert.equal(alcancaveis('worker.ts').has('config/nuclei.ts'), true);
   });
 
   it('nenhuma avaliacao de codigo em tempo de execucao (eval, new Function, modulo vm)', () => {

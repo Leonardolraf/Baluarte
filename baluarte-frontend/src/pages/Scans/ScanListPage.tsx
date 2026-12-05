@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import type { Asset, ScanReport } from '@/types';
+import type { Asset, ScanConfig, ScanReport } from '@/types';
 import { api } from '@/services/api';
 import { useAsync } from '@/hooks/useAsync';
 import { errorMessage } from '@/lib/errors';
@@ -9,6 +9,7 @@ import { formatDateTime, formatNumber, formatRelative, formatTimeLeft } from '@/
 import {
   Button,
   Card,
+  Checkbox,
   EmptyState,
   ErrorState,
   FormErrorBanner,
@@ -41,6 +42,14 @@ function findingsHref(host: string): string {
  * servidor calculou na última consulta. Concluída mostra 100%; o resto, travessão.
  */
 function ScanProgressCell({ scan }: { scan: ScanReport }) {
+  // W01: a varredura real que falhou diz por quê (nunca parece "concluída sem achados").
+  if (scan.status === 'failed') {
+    return (
+      <p className="max-w-xs text-xs text-red-700 dark:text-red-300" data-testid="scan-error">
+        {scan.error || 'A varredura falhou; nada foi registrado.'}
+      </p>
+    );
+  }
   if (!isScanInProgress(scan.status)) {
     return (
       <span className="tabular-nums text-slate-500 dark:text-slate-400">
@@ -99,6 +108,9 @@ function ScanRows({ items }: { items: ScanReport[] }) {
           </Td>
           <Td>
             <StatusPill label={SCAN_STATUS_LABEL[scan.status]} colorClass={SCAN_STATUS_CLASS[scan.status]} />
+            <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {scan.mode === 'real' ? 'Real · OWASP ZAP + Nuclei' : 'Simulada'}
+            </div>
           </Td>
           <Td>
             <ScanProgressCell scan={scan} />
@@ -132,7 +144,7 @@ function ScanRows({ items }: { items: ScanReport[] }) {
 }
 
 /**
- * Varreduras OWASP (simuladas no servidor): iniciar uma varredura por ativo e acompanhar
+ * Varreduras OWASP (simuladas no servidor, ou reais com ZAP + Nuclei nos alvos autorizados, W01): iniciar uma varredura por ativo e acompanhar
  * o status (Em fila → Em andamento → Concluída) e o progresso (B26). Enquanto houver
  * varredura em curso, cada uma delas é consultada de novo (`GET /scans/:id`) a cada
  * {@link SCAN_POLL_MS} ms, sem piscar a tela; ao concluir, um aviso leva aos achados.
@@ -140,9 +152,13 @@ function ScanRows({ items }: { items: ScanReport[] }) {
 export default function ScanListPage() {
   const scansState = useAsync<ScanReport[]>(() => api.listScans(), []);
   const assetsState = useAsync<Asset[]>(() => api.listAssets(), []);
+  // W01: sem resposta do servidor, o modo real fica escondido (seguro por omissão).
+  const configState = useAsync<ScanConfig>(() => api.getScanConfig(), []);
+  const realConfig = configState.data?.realMode ? configState.data : null;
   const { data, error, loading, reload, setData } = scansState;
 
   const [assetId, setAssetId] = useState('');
+  const [realScan, setRealScan] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
@@ -153,6 +169,9 @@ export default function ScanListPage() {
   const inProgress = running.length > 0;
   const busyAssets = new Set(running.map((s) => s.assetId));
   const activeAssets = (assetsState.data ?? []).filter((asset) => asset.status === 'active');
+  const selectedAsset = activeAssets.find((asset) => asset.id === assetId);
+  const realAllowed =
+    !!realConfig && !!selectedAsset && realConfig.authorizedHosts.includes(selectedAsset.host.toLowerCase());
 
   // Consulta silenciosa (sem o estado de carregamento) só das varreduras que ainda vão
   // mudar: uma requisição leve por varredura em curso, em vez da lista inteira.
@@ -172,7 +191,9 @@ export default function ScanListPage() {
             if (result.status === 'fulfilled') fresh.set(result.value.id, result.value);
           }
           if (fresh.size === 0) return;
-          const finished = [...fresh.values()].filter((scan) => scan.status === 'completed');
+          const finished = [...fresh.values()].filter(
+            (scan) => scan.status === 'completed' || scan.status === 'failed',
+          );
           if (finished.length > 0) {
             setCompleted((previous) =>
               [...finished, ...previous.filter((p) => !fresh.has(p.id))].slice(0, MAX_COMPLETION_NOTICES),
@@ -196,8 +217,9 @@ export default function ScanListPage() {
     setStarting(true);
     setStartError(null);
     try {
-      await api.startScan(assetId);
+      await api.startScan(assetId, realScan && realAllowed ? 'real' : 'simulated');
       setAssetId('');
+      setRealScan(false);
       setData(await api.listScans());
     } catch (err) {
       setStartError(errorMessage(err));
@@ -210,7 +232,11 @@ export default function ScanListPage() {
     <div className="space-y-6">
       <PageHeader
         title="Varreduras"
-        description="Varreduras OWASP Top 10 por ativo. A execução é simulada no servidor."
+        description={
+          realConfig
+            ? 'Varreduras OWASP Top 10 por ativo: simulada por padrão ou real (OWASP ZAP + Nuclei) nos alvos que o servidor autoriza.'
+            : 'Varreduras OWASP Top 10 por ativo. A execução é simulada no servidor.'
+        }
         actions={
           <Button
             variant="outline"
@@ -250,6 +276,20 @@ export default function ScanListPage() {
                 Iniciar varredura
               </Button>
             </div>
+            {realConfig ? (
+              <Checkbox
+                id="scan-real"
+                checked={realScan && realAllowed}
+                disabled={!realAllowed || starting}
+                onChange={(event) => setRealScan(event.target.checked)}
+                label="Varredura real (OWASP ZAP + Nuclei)"
+                description={
+                  selectedAsset && !realAllowed
+                    ? `O host ${selectedAsset.host} não está entre os alvos autorizados pelo servidor: só a simulada.`
+                    : `Envia requisições de verdade ao ativo. Só alvos autorizados pelo servidor: ${realConfig.authorizedHosts.join(', ')}.`
+                }
+              />
+            ) : null}
           </div>
         </Card>
       </form>
@@ -285,10 +325,15 @@ export default function ScanListPage() {
                     className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-slate-50 px-3 py-2 text-sm text-ink ring-1 ring-inset ring-slate-200 dark:bg-slate-800/60 dark:text-white dark:ring-slate-700"
                   >
                     <span>
-                      Varredura de <strong className="font-semibold">{scan.assetName}</strong> concluída:{' '}
-                      {scan.findingsCount === 0
-                        ? 'nenhum achado.'
-                        : `${formatNumber(scan.findingsCount)} ${scan.findingsCount === 1 ? 'achado' : 'achados'}.`}
+                      Varredura de <strong className="font-semibold">{scan.assetName}</strong>{' '}
+                      {scan.status === 'failed'
+                        ? `falhou: ${scan.error || 'nada foi registrado.'}`
+                        : 'concluída: '}
+                      {scan.status === 'failed'
+                        ? null
+                        : scan.findingsCount === 0
+                          ? 'nenhum achado.'
+                          : `${formatNumber(scan.findingsCount)} ${scan.findingsCount === 1 ? 'achado' : 'achados'}.`}
                     </span>
                     {scan.findingsCount > 0 && scan.assetHost ? (
                       <Link

@@ -1,13 +1,12 @@
 import {
   abandonoVarreduraMs,
-  clienteNuclei,
   clienteZap,
   FalhaScanner,
   tempoMaximoVarreduraMs,
   validarConfiguracaoReal,
-  type ClienteNuclei,
   type ClienteZap,
 } from '../config/scannerReal.js';
+import { clienteNuclei, type ClienteNuclei } from '../config/nuclei.js';
 import {
   achadosDoNuclei,
   achadosDoZap,

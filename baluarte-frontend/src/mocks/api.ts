@@ -52,6 +52,8 @@ import type {
   PhishingReportResult,
   RBACRole,
   RiskTrendPoint,
+  ScanConfig,
+  ScanMode,
   ScanReport,
   SecurityPolicy,
   Severity,
@@ -1392,7 +1394,13 @@ export const mockApi: BaluarteApi = {
     });
   },
 
-  async startScan(assetId: string): Promise<ScanReport> {
+  async getScanConfig(): Promise<ScanConfig> {
+    await delay();
+    requireRole(requireUser(), ['admin', 'analyst']);
+    return { realMode: false, tools: [], authorizedHosts: [] };
+  },
+
+  async startScan(assetId: string, mode: ScanMode = 'simulated'): Promise<ScanReport> {
     await delay();
     const user = requireUser();
     requireRole(user, ['admin', 'analyst']);
@@ -1400,6 +1408,14 @@ export const mockApi: BaluarteApi = {
     if (!asset) throw new HttpError(404, 'ATIVO_NAO_ENCONTRADO', 'Ativo não encontrado');
     if (asset.status !== 'active')
       throw new HttpError(422, 'ATIVO_INATIVO', 'Varredura não permitida: ativo está inativo');
+    // W01: o servidor simulado não tem worker nem scanner: o modo real fica desligado, como no
+    // servidor de verdade sem VARREDURA_REAL=1.
+    if (mode === 'real')
+      throw new HttpError(
+        422,
+        'VARREDURA_REAL_DESLIGADA',
+        'Varredura real desligada neste servidor (use a simulada)',
+      );
     // RN-003: uma varredura por vez no mesmo ativo.
     advanceScans();
     if (state.scans.some((s) => s.assetId === asset.id && (s.status === 'queued' || s.status === 'running')))

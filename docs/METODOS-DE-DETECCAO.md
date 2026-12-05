@@ -6,7 +6,7 @@ código ou num documento medido. Estado da `main` em `f7308d3` (24/11/2026).
 
 | Método | Real ou simulado | Fonte de verdade |
 |---|---|---|
-| 1. Varredura web OWASP | **simulado** | `backend/src/services/cicloVarredura.service.ts`, `backend/src/models/catalogoAchado.model.ts` |
+| 1. Varredura web OWASP | **simulado** por padrão; **real** (OWASP ZAP + Nuclei) opcional, desligado por omissão (W01) | `backend/src/services/cicloVarredura.service.ts`, `backend/src/models/catalogoAchado.model.ts`; modo real: `backend/src/services/varreduraReal.service.ts`, `backend/src/models/varreduraReal.model.ts` |
 | 2. Inventário das estações × OSV e NVD | **real** | `backend/src/services/cruzamento.service.ts`, `backend/src/models/cruzamento.model.ts`, `backend/src/config/osv.ts`, `backend/src/config/nvd.ts` |
 | 3. Análise de arquivos (ClamAV, YARA, VirusTotal) | **real** | `backend/src/services/analiseArquivo.service.ts`, `backend/src/config/antivirus.ts`, `antivirus/regras/`, `backend/src/services/segundaOpiniao.service.ts`, `docs/CLAMD-LIMITES.md` |
 | 4. Phishing simulado | **real no envio, simulado no conteúdo** (decisão do projeto) | `backend/src/services/campanhaEmail.service.ts` |
@@ -44,17 +44,14 @@ consulta pendente ou arquivo que o antivírus não leu inteiro nunca viram "limp
 - Cobre só 6 das 10 categorias do Top 10 2021, e só os 10 tipos do catálogo.
 - A duração (20 s) é constante e não depende do tamanho do alvo.
 
-**Melhoria possível.** Modo real ao lado do simulado (cartão W01, "Varredura web real com OWASP ZAP
-e Nuclei", no backlog do projeto; decisão de 02/10/2026 com o OWASP Juice Shop como alvo de
-laboratório, registrada no `CLAUDE.md` da pasta do projeto). O próprio código reserva o worker
-de verdade para esse modo (`cicloVarredura.service.ts`: "O worker de verdade fica para o modo real
-(W01/W09)"). Precisaria de execução fora da função serverless e de autorização explícita do dono
-de cada alvo.
-
-**Testes.** `backend/tests/varredura.test.ts`, `backend/tests/unidade/progresso-varredura.test.ts`,
-`backend/tests/unidade/cvss-catalogo.test.ts`.
-
----
+**Modo real (W01, 05/12/2026).** Ao lado do simulado, desligado por omissão: um worker fora da API
+roda o OWASP ZAP (spider + análise passiva) e o Nuclei (modelos HTTP fixos) contra a URL de uma
+allowlist (`VARREDURA_REAL_ALVOS`), numa rede do Compose sem saída para a internet, e grava achados
+com CWE, CVE quando houver, categoria OWASP 2021, evidência com a ferramenta, a regra e as URLs, e
+nota calculada do vetor CVSS 3.1 (de referência pela severidade quando a ferramenta não publica
+vetor, o que a evidência diz). Limites: só o baseline do ZAP (sem varredura ativa nem spider AJAX,
+então numa SPA ele vê pouco), sem autenticação no alvo, um worker por ZAP, e o modo real não está
+na VM de produção. Detalhes no README, "Varredura web real (W01)".
 
 ## 2. Inventário das estações × OSV e NVD: real
 

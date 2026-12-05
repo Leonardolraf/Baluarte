@@ -4,6 +4,9 @@
 //  - zap-2.17.0-juice-shop-alertas.json: /JSON/alert/view/alerts/ do ZAP 2.17.0 depois do spider
 //    e da analise passiva (238 alertas de 3 tipos; guardadas as 3 primeiras ocorrencias de cada
 //    tipo para o arquivo ficar pequeno);
+//  - nuclei-3.11.1-juice-shop.jsonl e .stderr.jsonl: execucao completa (modelos HTTP da
+//    nuclei-templates v10.5.2, 20 req/s, Juice Shop com 3 GiB): 100%, 26 erros em 12.489
+//    requisicoes e 1 resultado (metricas do Prometheus expostas);
 //  - nuclei-3.11.1-parou-22-porcento.stderr.jsonl: estatisticas (-stats -sj) de uma execucao que
 //    o corte padrao de erros por host encerrou em 22%, com codigo 0 e nenhum resultado;
 //  - nuclei-3.11.1-alvo-caiu.stderr.jsonl: o Juice Shop caiu (falta de memoria) no meio e o
@@ -139,6 +142,32 @@ describe('Nuclei', () => {
     'matched-at': 'http://juice-shop:3000/x',
     host: 'http://juice-shop:3000',
     ...extra,
+  });
+
+  it('saida real: metricas do Prometheus expostas, vetor publicado no modelo, CWE-200 -> A01', () => {
+    const resultados = lerJsonlNuclei(fixture('nuclei-3.11.1-juice-shop.jsonl'));
+    assert.equal(resultados.length, 1);
+    const c = achadosDoNuclei(resultados, 'v3.11.1');
+    const [a] = c.achados;
+    assert.equal(c.ignorados, 0);
+    assert.equal(a.cwe, 'CWE-200');
+    assert.equal(a.cve, null, 'cve-id null no modelo');
+    assert.equal(a.categoriaOwasp, 'A01:2021 - Broken Access Control');
+    assert.equal(a.cvssVetor, 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N');
+    assert.equal(a.cvss, 5.3, 'a nota sai do vetor (e coincide com a cvss-score publicada)');
+    assert.equal(a.severidade, 'Médio');
+    assert.match(a.descricao, /^Prometheus Metrics - Detect: Prometheus metrics page was detected\.$/);
+    assert.match(a.evidencia, /^Nuclei v3\.11\.1, modelo prometheus-metrics: 1 ocorrência em http:\/\/juice-shop:3000\/metrics\. Vetor CVSS publicado no modelo\.$/);
+    const passos = a.remediacao as Array<{ titulo: string; descricao: string }>;
+    assert.equal(passos[0].titulo, 'Analisar e corrigir', 'o modelo nao traz remediacao');
+    assert.match(passos[1].descricao, /hackerone\.com\/reports\/1026196/);
+  });
+
+  it('estatistica real da execucao completa: 100% e poucos erros, resultado vale', () => {
+    const linhas = fixture('nuclei-3.11.1-juice-shop.stderr.jsonl').trim().split(/\r?\n/);
+    assert.equal(percentualNuclei(linhas.at(-1)!), 100);
+    assert.deepEqual(estatisticaNuclei(linhas.at(-1)!), { requisicoes: 12489, erros: 26 });
+    assert.equal(alvoNaoRespondeu(estatisticaNuclei(linhas.at(-1)!)!), false);
   });
 
   it('vetor publicado no modelo (3.0 vira 3.1) e CVE -> A06', () => {
