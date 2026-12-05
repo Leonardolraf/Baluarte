@@ -8,6 +8,8 @@ import { erro, enviar } from './utils/resposta.js';
 import { apiRouter } from './routes/index.js';
 import { lerTrustProxy } from './config/trustProxy.js';
 import { tempoTotalDaRequisicao } from './middlewares/tempoRequisicao.middleware.js';
+import { lerExigirFunnel } from './config/exigirFunnel.js';
+import { exigirFunnel } from './middlewares/exigirFunnel.middleware.js';
 
 export const app = express();
 
@@ -44,6 +46,12 @@ app.use(
     strictTransportSecurity: { maxAge: 31536000, includeSubDomains: true },
   }),
 );
+
+// B39: com EXIGIR_FUNNEL=1, so passa quem chegou pelo Tailscale Funnel (excecao: /health). Regra
+// em config/exigirFunnel.ts. Lido na carga do modulo, como o TRUST_PROXY: valor invalido impede a
+// API de subir. Depois do helmet (o 403 sai com os cabecalhos de seguranca) e antes do CORS e dos
+// parsers (o corpo de quem e recusado nem e lido). Desligado por padrao: nada muda.
+if (lerExigirFunnel()) app.use(exigirFunnel);
 
 // CORS restrito: os frontends chamam a API por proxy (mesma origem); esta lista existe
 // para chamadas diretas de navegador em desenvolvimento. `CORS_ORIGIN=*` libera tudo.
