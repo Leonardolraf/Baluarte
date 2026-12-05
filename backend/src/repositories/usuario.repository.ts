@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/db.js';
+import { PERFIS } from '../models/dominio.model.js';
 import type { AlteracaoUsuario } from '../models/usuario.model.js';
 import { normalizarEmail } from '../utils/validacao.js';
 
@@ -56,8 +57,14 @@ export function mapUsuario<T extends { department: { name: string } | null }>(u:
   return { ...resto, departamento: department?.name ?? null };
 }
 
+/**
+ * So as contas internas (PERFIS). As contas Aluno do cadastro aberto das aulas (#12) nao entram
+ * na gestao de usuarios, nas campanhas nem nas contagens do aviso de monitoramento.
+ */
+export const SO_INTERNOS = { perfil: { in: PERFIS } } as const;
+
 export async function listar() {
-  return (await prisma.user.findMany({ select: SELECT_USUARIO, orderBy: { criadoEm: 'asc' } })).map(mapUsuario);
+  return (await prisma.user.findMany({ where: SO_INTERNOS, select: SELECT_USUARIO, orderBy: { criadoEm: 'asc' } })).map(mapUsuario);
 }
 
 export function criar(dados: { nome: string; email: string; perfil: string; senhaHash: string; departmentId: string | null }) {

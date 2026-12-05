@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/db.js';
+import { PERFIS } from '../models/dominio.model.js';
 
 // Acesso ao banco das ciencias do aviso de monitoramento (B18, tabela MonitoringAcknowledgement).
 
@@ -39,5 +40,6 @@ export async function listar(versao: string | undefined, pagina: number, tamanho
 
 /** Contas ativas que ainda nao deram ciencia da versao (quem falta ler o texto em vigor). */
 export function contarAtivosSemCiencia(versao: string) {
-  return prisma.user.count({ where: { status: 'Ativo', ciencias: { none: { versao } } } });
+  // So contas internas: o Aluno das aulas (#12) nao tem estacao e nao da ciencia.
+  return prisma.user.count({ where: { status: 'Ativo', perfil: { in: PERFIS }, ciencias: { none: { versao } } } });
 }

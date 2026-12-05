@@ -5,7 +5,16 @@ export const TIPO_ESTACAO = 'Estação de trabalho';
 export const TIPOS_ATIVO_CADASTRO = ['Servidor', 'Aplicacao', 'Rede', 'Banco de Dados'];
 /** Todos os tipos validos no banco (CHECK Asset_tipo_check). */
 export const TIPOS_ATIVO = [...TIPOS_ATIVO_CADASTRO, TIPO_ESTACAO];
+/** Perfis internos: os unicos que o cadastro e a edicao de usuarios aceitam (POST/PATCH /users). */
 export const PERFIS = ['Administrador', 'Analista', 'Colaborador'];
+/**
+ * Perfil da area publica de videoaulas (#12): nasce SO do cadastro aberto (POST /aulas/cadastro)
+ * e so acessa as rotas de aulas (isolamento em middlewares/auth.middleware.ts#carregarSessao).
+ * Nao e escolhido no cadastro, nao entra em PERFIS e nao aparece na gestao de usuarios.
+ */
+export const PERFIL_ALUNO = 'Aluno';
+/** Todos os perfis validos no banco (espelha a CHECK User_perfil_check). */
+export const PERFIS_BANCO = [...PERFIS, PERFIL_ALUNO];
 export const TEMPLATES = ['urgencia', 'autoridade', 'curiosidade'];
 /** Dominio interno padrao dos destinatarios de campanha (o do contrato N2 AT1). */
 export const DOMINIO_INTERNO_PADRAO = '@empresa.com';

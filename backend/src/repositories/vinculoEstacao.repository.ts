@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/db.js';
-import { TIPO_ESTACAO } from '../models/dominio.model.js';
+import { PERFIS, TIPO_ESTACAO } from '../models/dominio.model.js';
 import { gerarTokenLink, hashToken } from '../utils/tokens.js';
 import type { SistemaOperacional } from '../models/agente.model.js';
 
@@ -37,7 +37,8 @@ export async function listar(pagina: number, tamanho: number) {
 
 /** Existe usuario com este id (para validar o responsavel informado na emissao). */
 export async function usuarioExiste(id: string): Promise<boolean> {
-  return (await prisma.user.count({ where: { id } })) > 0;
+  // So conta interna: o Aluno das aulas (#12) nao e responsavel por estacao.
+  return (await prisma.user.count({ where: { id, perfil: { in: PERFIS } } })) > 0;
 }
 
 export type ResultadoRevogar = 'ok' | 'nao_encontrado' | 'ja_consumido';

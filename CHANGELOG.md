@@ -76,6 +76,31 @@ na VM de produção.
   com 2; depois que a estação apagou o arquivo, a coleta seguinte, vazia, marcou a detecção
   como fora da coleta.
 
+## 2026-12-05 — Plataforma pública de videoaulas (#12)
+
+Área pública de aulas de conscientização em segurança, com cadastro aberto, isolada do resto do
+sistema.
+- **Perfil `Aluno` isolado:** só o cadastro aberto cria; toda rota com `exigeSessao`/`exigeToken`
+  o recusa com 403 antes do RBAC (`carregarSessao`); só `/aulas`, `GET /me`, logout e renovação o
+  aceitam. Fora da gestão de usuários, das campanhas, da contagem do aviso e do vínculo de estação.
+- **Cadastro aberto:** `POST /aulas/cadastro` lê só nome e e-mail, cria sempre Aluno Pendente e
+  confirma o e-mail pelo link de conta (convite, 24 h), com resposta igual para e-mail novo ou
+  existente. Limite reservado antes da operação (DT09): 3 por e-mail e 50 no total por hora
+  (`AULAS_CADASTROS_POR_HORA`); `AULAS_CADASTRO_ABERTO=0` fecha.
+- **Aulas:** leitura e progresso por pessoa; gestão só do Administrador, com auditoria. Vídeo só
+  por URL (YouTube, Vimeo ou arquivo .mp4/.webm), gravado na forma canônica; sem upload.
+- **Banco:** migration `20261205130000_videoaulas`, só aditiva (`Aula`, `AulaProgresso`,
+  `CadastroAlunoPedido`, com CHECK, RLS e REVOKE; `Aluno` na CHECK de perfil) e 4 aulas de exemplo
+  com vídeos do projeto Cidadão na Rede, do NIC.br, só como link e com a fonte citada. O conteúdo
+  definitivo é do Leo.
+- **Frontend:** `/aulas`, `/aulas/entrar`, `/aulas/cadastro` e `/aulas/confirmar`, com casca e
+  sessão próprias; player em iframe com sandbox só para os players aceitos; o login do painel
+  recusa a conta Aluno. CSP (modo relatório) com `frame-src` dos dois players e `media-src`.
+- **Testes:** backend `tests/aulas.test.ts`, `tests/unidade/aula.test.ts` e o pentest
+  `tests/seguranca/isolamento-aluno.test.ts` (percorre o roteador inteiro; mass assignment; rajada
+  paralela por e-mail e no total). Frontend: Vitest `aulas.test.tsx` e Playwright `e2e/aulas.spec.ts`.
+  A métrica S1 passou a reconhecer `exigeSessaoComAluno` e `exigeTokenAulas`.
+
 ## 2026-12-05 — Agendamento e disparo automático de campanhas (W05)
 
 O status `AGENDADA` existia, mas toda campanha saía na criação, e o formulário já pedia "Agendar

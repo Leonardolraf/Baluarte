@@ -1,8 +1,9 @@
 // Testes de UNIDADE (sem banco) do gate de ciencia do aviso de monitoramento (opcao C do Leo,
 // 19/10/2026): o middleware exigeCienciaAviso sobre o usuario ja carregado, a ordem
 // exigeSessao -> gate -> RBAC e a introspeccao do router: toda rota autenticada usa exigeToken
-// (com o gate), menos as 5 excecoes, que usam exigeSessao. Rota nova autenticada que nao entrar
-// nesta regra faz o teste falhar.
+// (com o gate), menos as 5 excecoes, que usam exigeSessao (ou exigeSessaoComAluno, a mesma sessao
+// aceitando o perfil Aluno das aulas, #12), e as rotas de aulas, com exigeTokenAulas (gate para os
+// perfis internos). Rota nova autenticada que nao entrar nesta regra faz o teste falhar.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { NextFunction, Request, Response } from 'express';
@@ -10,7 +11,7 @@ import type { NextFunction, Request, Response } from 'express';
 process.env.NODE_ENV = 'test';
 delete process.env.JWT_PRIVATE_KEY;
 
-const { exigeCienciaAviso, exigeSessao, exigeToken, exigePerfil } = await import('../../src/middlewares/auth.middleware.js');
+const { exigeCienciaAviso, exigeSessao, exigeSessaoComAluno, exigeToken, exigeTokenAulas, exigePerfil } = await import('../../src/middlewares/auth.middleware.js');
 const { apiRouter } = await import('../../src/routes/index.js');
 // W03: as rotas /v1 da API externa nao tem sessao de usuario (nem gate de ciencia): autenticam
 // pelo token de API (exigeTokenApi), conferido em tests/unidade/token-api.test.ts.
@@ -45,6 +46,7 @@ const PUBLICAS = [
   'POST /agentes/osquery/config',
   'POST /agentes/osquery/logger',
   'GET /findings/classificacao',
+  'POST /aulas/cadastro',
 ];
 
 type Camada = { route?: { path: string; methods: Record<string, boolean>; stack: { handle: unknown }[] } };
@@ -105,11 +107,15 @@ describe('introspecção do router: o gate cobre toda rota autenticada', () => {
 
   it('toda rota autenticada usa exigeToken (com o gate), menos as 5 exceções', () => {
     assert.ok(todas.length > 40, `poucas rotas lidas do router: ${todas.length}`);
-    const comSessaoSemGate = todas.filter((r) => r.handles.includes(exigeSessao)).map((r) => r.chave).sort();
+    const comSessaoSemGate = todas
+      .filter((r) => r.handles.includes(exigeSessao) || r.handles.includes(exigeSessaoComAluno))
+      .map((r) => r.chave)
+      .sort();
     assert.equal(EXCECOES_DO_GATE.length, 5);
     assert.deepEqual(comSessaoSemGate, [...EXCECOES_DO_GATE].sort());
     for (const r of todas) {
-      const autenticada = r.handles.includes(exigeToken) || r.handles.includes(exigeSessao) || r.handles.includes(exigeTokenApi);
+      const autenticada = [exigeToken, exigeSessao, exigeTokenApi, exigeSessaoComAluno, exigeTokenAulas].some((m) => r.handles.includes(m));
+      if (r.handles.includes(exigeTokenAulas)) assert.ok(r.chave.includes(' /aulas'), `exigeTokenAulas fora das rotas de aulas: ${r.chave}`);
       if (!autenticada) assert.ok(PUBLICAS.includes(r.chave), `rota sem autenticação fora da lista de públicas: ${r.chave}`);
       assert.ok(!(r.handles.includes(exigeToken) && r.handles.includes(exigeSessao)), `${r.chave} com os dois middlewares`);
     }
