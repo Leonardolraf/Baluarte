@@ -14,6 +14,7 @@ import { randomInt } from 'node:crypto';
 import { CATALOGO_ACHADOS, dadosAchado, type ChaveAchado } from '../models/catalogoAchado.model.js';
 import type { StatusVarredura } from '../models/varredura.model.js';
 import * as repo from '../repositories/varredura.repository.js';
+import { solicitarAvaliacao } from './disparoAlerta.service.js';
 
 /** Tempo na fila antes de "comecar". */
 export const TEMPO_EM_FILA_MS = 5_000;
@@ -118,4 +119,6 @@ export async function avancarVarreduras(agora: Date = new Date()): Promise<void>
   await repo.iniciarAndamento(limiteFila, limiteConclusao);
   const vencidas = await repo.listarVencidas(limiteConclusao);
   for (const scan of vencidas) await concluir(scan);
+  // W04: achado novo pode disparar alerta de CVSS (avaliado em segundo plano, nunca atrasa a leitura).
+  if (vencidas.length) solicitarAvaliacao('evento');
 }

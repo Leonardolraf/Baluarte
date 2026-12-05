@@ -44,6 +44,9 @@ import type {
   MonitoringAcknowledgementResult,
   MonitoringNotice,
   NotificationPreferences,
+  AlertFiringList,
+  AlertRule,
+  AlertRuleInput,
   PhishingReportResult,
   ScanConfig,
   ScanMode,
@@ -101,6 +104,9 @@ import {
   toMonitoringNotice,
   toReceivedCampaigns,
   toNotificationPreferences,
+  toAlertRule,
+  fromAlertRuleInput,
+  toAlertFiringList,
   toScan,
   toScanConfig,
   type BackendScanConfig,
@@ -142,6 +148,8 @@ import {
   type BackendMonitoringAcknowledgementSummary,
   type BackendMonitoringNotice,
   type BackendNotificationPreferences,
+  type BackendAlertRule,
+  type BackendAlertFiring,
   type BackendScan,
   type BackendSecurityPolicy,
   type BackendStation,
@@ -1104,6 +1112,42 @@ export const realApi: BaluarteApi = {
       resumo as BackendMonitoringAcknowledgementSummary | undefined,
       { page, pageSize },
     );
+  },
+
+  async listAlertRules(): Promise<AlertRule[]> {
+    return (await request<BackendAlertRule[]>({ method: 'GET', url: '/alertas' })).map(toAlertRule);
+  },
+
+  async createAlertRule(input: AlertRuleInput): Promise<AlertRule> {
+    return toAlertRule(
+      await request<BackendAlertRule>({ method: 'POST', url: '/alertas', data: fromAlertRuleInput(input) }),
+    );
+  },
+
+  async setAlertRuleActive(id: string, active: boolean): Promise<AlertRule> {
+    return toAlertRule(
+      await request<BackendAlertRule>({
+        method: 'PATCH',
+        url: `/alertas/${encodeURIComponent(id)}`,
+        data: { ativo: active },
+      }),
+    );
+  },
+
+  async deleteAlertRule(id: string): Promise<void> {
+    await request<unknown>({ method: 'DELETE', url: `/alertas/${encodeURIComponent(id)}` });
+  },
+
+  async listAlertFirings(): Promise<AlertFiringList> {
+    const { dados, resumo } = await requestWithSummary<BackendAlertFiring[]>({
+      method: 'GET',
+      url: '/alertas/disparos',
+    });
+    return toAlertFiringList(dados, resumo as { naoLidos?: number } | undefined);
+  },
+
+  async markAlertFiringsRead(): Promise<void> {
+    await request<unknown>({ method: 'POST', url: '/alertas/disparos/lidos' });
   },
 
   async getNotificationPreferences(): Promise<NotificationPreferences> {

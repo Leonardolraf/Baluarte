@@ -80,6 +80,11 @@ import type {
   VulnerabilityListResponse,
   VulnerabilityReportFile,
   VulnerabilityStatus,
+  AlertEventType,
+  AlertFiring,
+  AlertFiringList,
+  AlertRule,
+  AlertRuleInput,
 } from '@/types';
 import { SEVERITIES, VULN_PAGE_SIZE } from '@/types';
 import { HttpError } from '@/lib/errors';
@@ -215,6 +220,9 @@ interface MockState {
   stationEnrollments: MockStationEnrollment[];
   /** Tokens da API externa (W03). Como no servidor, o token em claro não fica guardado. */
   apiTokens: MockApiToken[];
+  /** Alertas automáticos (W04): regras e disparos, cada um com o dono (o servidor filtra pelo login). */
+  alertRules: MockAlertRule[];
+  alertFirings: MockAlertFiring[];
 }
 
 interface MockApiToken {
@@ -249,6 +257,72 @@ function mockApiTokenValue(): string {
       .replace(/=+$/, '');
   };
   return `blt_api_${part(27)}.${part(90)}.${part(32)}`;
+}
+
+type MockAlertRule = Omit<AlertRule, 'firings' | 'lastFiredAt'> & { ownerId: string };
+type MockAlertFiring = AlertFiring & { ownerId: string };
+
+/** Espelha MAX_REGRAS_POR_USUARIO e FAIXA_LIMIAR do servidor (models/alerta.model.ts). */
+const MOCK_MAX_ALERT_RULES = 20;
+const MOCK_ALERT_THRESHOLD: Record<AlertEventType, { min: number; max: number } | null> = {
+  cvss: { min: 0.1, max: 10 },
+  clickRate: { min: 1, max: 100 },
+  maliciousFile: null,
+  stationOffline: null,
+};
+
+/** Demonstração: o administrador já tem um alerta de CVSS crítico com um disparo não lido. */
+function seedAlerts(): Pick<MockState, 'alertRules' | 'alertFirings'> {
+  const createdAt = new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString();
+  const firedAt = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+  return {
+    alertRules: [
+      {
+        id: 'alert-001',
+        ownerId: 'u-000',
+        name: 'Vulnerabilidade crítica',
+        eventType: 'cvss',
+        threshold: 9,
+        channel: 'email',
+        active: true,
+        createdAt,
+      },
+    ],
+    alertFirings: [
+      {
+        id: 'firing-001',
+        ownerId: 'u-000',
+        ruleId: 'alert-001',
+        ruleName: 'Vulnerabilidade crítica',
+        eventType: 'cvss',
+        title:
+          'CVSS 10.0: Execução remota de código via Log4Shell (JNDI) (ativo api-pagamentos, api.empresa.com)',
+        link: '/vulnerabilities/vuln-001',
+        createdAt: firedAt,
+        read: false,
+        delivery: 'sent',
+      },
+    ],
+  };
+}
+
+function alertRuleView(rule: MockAlertRule): AlertRule {
+  const firings = state.alertFirings.filter((f) => f.ruleId === rule.id);
+  const { ownerId: _owner, ...rest } = rule;
+  return {
+    ...rest,
+    firings: firings.length,
+    lastFiredAt: firings.reduce<string | null>(
+      (last, f) => (!last || f.createdAt > last ? f.createdAt : last),
+      null,
+    ),
+  };
+}
+
+function ownAlertRule(user: User, id: string): MockAlertRule {
+  const rule = state.alertRules.find((r) => r.id === id && r.ownerId === user.id);
+  if (!rule) throw new HttpError(404, 'ALERTA_NAO_ENCONTRADO', 'Alerta não encontrado');
+  return rule;
 }
 
 interface MockStationEnrollment {
@@ -328,6 +402,7 @@ function createState(): MockState {
     monitoringAcks: clone(MOCK_MONITORING_ACKS),
     stationEnrollments: [],
     apiTokens: [],
+    ...seedAlerts(),
   };
 }
 
@@ -2647,6 +2722,110 @@ export const mockApi: BaluarteApi = {
         pendingCurrentVersion: pending,
       };
     });
+  },
+
+  async listAlertRules(): Promise<AlertRule[]> {
+    return simulate(() => {
+      const user = requireUser();
+      requireRole(user, ['admin', 'analyst']);
+      return state.alertRules
+        .filter((r) => r.ownerId === user.id)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map(alertRuleView);
+    });
+  },
+
+  async createAlertRule(input: AlertRuleInput): Promise<AlertRule> {
+    await delay();
+    const user = requireUser();
+    requireRole(user, ['admin', 'analyst']);
+    const name = input.name?.trim();
+    if (!name) throw new HttpError(400, 'NOME_OBRIGATORIO', 'Informe o nome do alerta');
+    if (name.length > 80)
+      throw new HttpError(400, 'NOME_INVALIDO', 'O nome do alerta deve ter até 80 caracteres');
+    if (!(input.eventType in MOCK_ALERT_THRESHOLD))
+      throw new HttpError(400, 'TIPO_EVENTO_INVALIDO', 'Tipo de evento inválido');
+    const range = MOCK_ALERT_THRESHOLD[input.eventType];
+    let threshold: number | null = null;
+    if (range) {
+      const value = input.threshold;
+      const rounded = typeof value === 'number' && Number.isFinite(value) ? Math.round(value * 10) / 10 : NaN;
+      if (!(rounded >= range.min && rounded <= range.max))
+        throw new HttpError(400, 'LIMIAR_INVALIDO', 'Informe um valor numérico válido para o limiar.');
+      threshold = rounded;
+    }
+    if (state.alertRules.filter((r) => r.ownerId === user.id).length >= MOCK_MAX_ALERT_RULES)
+      throw new HttpError(
+        409,
+        'LIMITE_ALERTAS',
+        `Limite de ${MOCK_MAX_ALERT_RULES} alertas por usuário atingido: exclua um alerta antes de criar outro`,
+      );
+    const rule: MockAlertRule = {
+      id: nextId('alert'),
+      ownerId: user.id,
+      name,
+      eventType: input.eventType,
+      threshold,
+      channel: 'email',
+      active: true,
+      createdAt: nowIso(),
+    };
+    state.alertRules.push(rule);
+    pushAudit(user, 'CRIAR_ALERTA', name);
+    return clone(alertRuleView(rule));
+  },
+
+  async setAlertRuleActive(id: string, active: boolean): Promise<AlertRule> {
+    await delay();
+    const user = requireUser();
+    requireRole(user, ['admin', 'analyst']);
+    const rule = ownAlertRule(user, id);
+    if (rule.active !== active) {
+      rule.active = active;
+      pushAudit(user, active ? 'ATIVAR_ALERTA' : 'PAUSAR_ALERTA', rule.name);
+    }
+    return clone(alertRuleView(rule));
+  },
+
+  async deleteAlertRule(id: string): Promise<void> {
+    await delay();
+    const user = requireUser();
+    requireRole(user, ['admin', 'analyst']);
+    const rule = ownAlertRule(user, id);
+    state.alertRules = state.alertRules.filter((r) => r.id !== rule.id);
+    state.alertFirings = state.alertFirings.filter((f) => f.ruleId !== rule.id);
+    pushAudit(user, 'EXCLUIR_ALERTA', rule.name);
+  },
+
+  async listAlertFirings(): Promise<AlertFiringList> {
+    return simulate(
+      () => {
+        const user = requireUser();
+        requireRole(user, ['admin', 'analyst']);
+        const own = state.alertFirings
+          .filter((f) => f.ownerId === user.id)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        return {
+          items: own.slice(0, 20).map(({ ownerId: _owner, ...f }) => f),
+          unread: own.filter((f) => !f.read).length,
+        };
+      },
+      { canFail: false },
+    );
+  },
+
+  async markAlertFiringsRead(): Promise<void> {
+    await delay();
+    const user = requireUser();
+    requireRole(user, ['admin', 'analyst']);
+    let marked = 0;
+    for (const f of state.alertFirings) {
+      if (f.ownerId === user.id && !f.read) {
+        f.read = true;
+        marked += 1;
+      }
+    }
+    if (marked) pushAudit(user, 'LER_ALERTAS', `${marked} disparo(s) marcado(s) como lido(s)`);
   },
 
   async getNotificationPreferences(): Promise<NotificationPreferences> {

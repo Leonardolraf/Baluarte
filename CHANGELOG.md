@@ -2,6 +2,33 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — Alertas automáticos por e-mail (W04, US-013)
+
+Existia só a preferência "Alertas por e-mail", sem nenhum envio. Agora o Administrador e o Analista
+configuram alertas (tela "Alertas", como pede a US-013 do DRS) e recebem e-mail e o aviso no sino.
+- **Regras:** `GET/POST /alertas`, `PATCH/DELETE /alertas/:id`; tipos `CVSS_MINIMO`, `TAXA_CLIQUE`,
+  `ARQUIVO_MALICIOSO` e `ESTACAO_OFFLINE`; limiar validado com a mensagem do DRS; até 20 por pessoa
+  (trava + INSERT condicional, como o DT09); cada operador vê só as próprias.
+- **Dedup e agrupamento:** um disparo por regra e evento (único no banco, `ON CONFLICT DO NOTHING`);
+  no máximo um e-mail por pessoa a cada 15 min, com os disparos agrupados; envio reivindicado sob
+  trava por usuário, para duas avaliações simultâneas não mandarem dois resumos.
+- **Opt-in e privacidade:** sem "Alertas por e-mail", com conta inativa ou regra pausada, o disparo
+  fica no sino e não vira e-mail; o corpo não leva evidência, nome de arquivo nem quem o enviou.
+- **Falha no envio:** só no log, nunca derruba o evento; nova tentativa depois da janela, até 3.
+- **Avaliação sem timer obrigatório:** pelo próprio evento (varredura concluída, cruzamento,
+  AMEACA, clique), pelas leituras que se repetem (sino, `GET /estacoes`, logger do agente) e, na VM,
+  por um worker de 60 s no `server.ts` (`ALERTAS_AVALIACAO_AUTOMATICA=0` desliga).
+- **Banco:** migration `20261205170000_alertas_automaticos`, só aditiva (`AlertRule`, `AlertFiring`,
+  CHECKs de tipo, limiar por tipo, envio e link, RLS e REVOKE do DT13). `migrate diff` sem diferenças.
+- **Frontend:** tela `/alerts` (menu "Alertas"), sino no topo para Administrador e Analista, mock,
+  adapters, rótulos na auditoria e o texto da preferência em Configurações.
+- **Malware na estação (W02):** a detecção do agente (`WorkstationThreat`) também dispara
+  `ARQUIVO_MALICIOSO`, com a regra que casou e sem o caminho do arquivo.
+- **Testes:** backend `tests/alertas.test.ts` (17: validação, RBAC, dono, teto com rajada paralela,
+  CVSS, dedup, janela, lote, opt-out, privacidade, falha com 3 tentativas, malware na estação, estação offline, sino e
+  worker) e `tests/unidade/alerta-email.test.ts` (2: assunto em uma linha só, contra injeção de
+  cabeçalho pelo nome do alerta); Vitest `alerts.test.tsx` (11); Playwright mock `e2e/alerts.spec.ts` (3).
+
 ## 2026-12-05 — Coluna `User.termosAceitosEm` removida (B40)
 
 - **Migration `20261205160000_remover_termos_aceitos_em`:** `ALTER TABLE "User" DROP COLUMN "termosAceitosEm"`.

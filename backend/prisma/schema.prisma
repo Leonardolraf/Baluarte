@@ -43,6 +43,7 @@ model User {
   reservasAnalise FileScanReserva[]
   ciencias     MonitoringAcknowledgement[]
   progressosAula AulaProgresso[]
+  regrasAlerta AlertRule[]
 
   @@index([departmentId])
 }
@@ -586,4 +587,49 @@ model CadastroAlunoPedido {
 
   @@index([criadoEm])
   @@index([email, criadoEm])
+}
+
+// Regra de alerta automatico (W04, US-013): o Administrador ou o Analista escolhe o tipo de
+// evento e o limiar, e recebe e-mail (e o aviso no sino) quando a condicao e atingida. A regra
+// e de quem a criou (Cascade: some com a conta). So eventos que nascem DEPOIS da regra disparam
+// (criar a regra nao manda o historico inteiro por e-mail).
+model AlertRule {
+  id         String   @id @default(cuid())
+  usuarioId  String
+  usuario    User     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  nome       String   // CHECK: 1 a 80 caracteres
+  tipoEvento String   // CHECK: CVSS_MINIMO | TAXA_CLIQUE | ARQUIVO_MALICIOSO | ESTACAO_OFFLINE
+  limiar     Float?   // CHECK: CVSS 0.1-10 | taxa 1-100 (%) | nulo nos tipos sem limiar
+  canal      String   @default("EMAIL") // CHECK: EMAIL
+  ativo      Boolean  @default(true)
+  criadoEm   DateTime @default(now())
+  disparos   AlertFiring[]
+
+  @@index([usuarioId])
+  @@index([tipoEvento, ativo])
+}
+
+// Cada disparo de uma regra (W04). `chave` identifica o evento (achado:<id>, arquivo:<sha256>,
+// estacao:<id>:<ultimo contato>, campanha:<id>) e (regraId, chave) e unico: o mesmo evento
+// nunca dispara duas vezes a mesma regra (dedup no banco, ON CONFLICT DO NOTHING). O e-mail
+// sai agrupado por usuario e por janela (`envio` + `tentadoEm`); o sino le daqui (`lidoEm`).
+// `titulo` e `link` ja sao o texto minimo do aviso: nada de evidencia, nome de arquivo ou
+// e-mail de pessoa.
+model AlertFiring {
+  id         String    @id @default(cuid())
+  regraId    String
+  regra      AlertRule @relation(fields: [regraId], references: [id], onDelete: Cascade)
+  chave      String    // CHECK: 1 a 200 caracteres
+  titulo     String    // CHECK: 1 a 300 caracteres
+  link       String    // CHECK: caminho do frontend, comeca com /
+  criadoEm   DateTime  @default(now())
+  envio      String    @default("PENDENTE") // CHECK: PENDENTE | ENVIADO | FALHOU | DISPENSADO
+  tentativas Int       @default(0)          // CHECK: 0 a 3
+  tentadoEm  DateTime?
+  enviadoEm  DateTime?
+  lidoEm     DateTime?
+
+  @@unique([regraId, chave])
+  @@index([envio, regraId])
+  @@index([regraId, criadoEm])
 }

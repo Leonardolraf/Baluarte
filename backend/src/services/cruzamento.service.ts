@@ -14,6 +14,7 @@ import { cpeDoPrograma } from '../models/tabelaCpe.model.js';
 import { registrarAuditoria } from './auditoria.service.js';
 import { cvePorId, cvesPorCpe, idsOsv, limparCache, SessaoConsulta, vulnsOsv, chaveConsultaOsv } from './baseVulnerabilidade.service.js';
 import * as repo from '../repositories/estacao.repository.js';
+import { solicitarAvaliacao } from './disparoAlerta.service.js';
 
 // Cruzamento do inventario das estacoes com as bases publicas de vulnerabilidades (B14).
 //  - Pacotes Linux (deb no Debian/Ubuntu, rpm no AlmaLinux/Rocky): OSV, pelo pacote e versao.
@@ -277,6 +278,7 @@ async function cruzar(estacao: Estacao, atorId: string | null): Promise<Resultad
 
   const { scanId, criados } = await repo.registrarAchados(estacao.assetId, estacao.id, novos.map(dadosAchadoEstacao));
   if (criados > 0) {
+    solicitarAvaliacao('evento'); // W04: alerta de CVSS
     const cves = novos.map((a) => `${a.cve} (${a.programa})`);
     await registrarAuditoria(
       atorId,

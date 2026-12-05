@@ -7,6 +7,7 @@ import { initials } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
 import { MenuIcon, MoonIcon, SearchIcon, SunIcon } from '@/components/icons';
+import { AlertBell } from '@/components/Layout/AlertBell';
 import { filterPlaces, searchPlacesForRole, type NavItem } from '@/components/Sidebar/navigation';
 
 /** Opção do painel: um local do sistema ou, por último, a busca de vulnerabilidades. */
@@ -265,6 +266,9 @@ export function Topbar() {
       ) : (
         <div className="flex-1" />
       )}
+
+      {/* Sino de alertas (W04): só operadores, como a API (/alertas/disparos). */}
+      {canSearch && <AlertBell />}
 
       <Button
         variant="ghost"

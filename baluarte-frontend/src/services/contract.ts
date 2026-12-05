@@ -32,6 +32,9 @@ import type {
   MonitoringAcknowledgementResult,
   MonitoringNotice,
   NotificationPreferences,
+  AlertFiringList,
+  AlertRule,
+  AlertRuleInput,
   PhishingReportResult,
   ScanConfig,
   ScanMode,
@@ -220,6 +223,14 @@ export interface BaluarteApi {
   listMonitoringAcknowledgements(
     filters?: MonitoringAcknowledgementFilters,
   ): Promise<MonitoringAcknowledgementListResponse>;
+
+  // Alertas automáticos (W04, US-013): regras do próprio usuário e o sino. Admin/Analista.
+  listAlertRules(): Promise<AlertRule[]>;
+  createAlertRule(input: AlertRuleInput): Promise<AlertRule>;
+  setAlertRuleActive(id: string, active: boolean): Promise<AlertRule>;
+  deleteAlertRule(id: string): Promise<void>;
+  listAlertFirings(): Promise<AlertFiringList>;
+  markAlertFiringsRead(): Promise<void>;
 
   // Configurações
   getNotificationPreferences(): Promise<NotificationPreferences>;

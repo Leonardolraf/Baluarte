@@ -4,6 +4,7 @@ import { escutar } from './config/servidorHttp.js';
 import { validarChavesJwt } from './services/token.service.js';
 import { validarDominioInterno } from './models/dominio.model.js';
 import { iniciarDisparoAutomatico } from './services/disparoCampanha.service.js';
+import { iniciarAvaliacaoAutomatica } from './services/disparoAlerta.service.js';
 
 // Em producao, sem chave RSA do JWT adequada ou sem DOMINIO_INTERNO valido (DT28) o processo nem sobe.
 validarChavesJwt();
@@ -19,3 +20,7 @@ console.log(`[Baluarte v2] API real ouvindo em http://localhost:${PORT}`);
 // da Vercel importa o app, nao este arquivo, e la vale a avaliacao na leitura).
 // CAMPANHA_DISPARO_AUTOMATICO=0 desliga.
 iniciarDisparoAutomatico();
+
+// W04: worker da avaliacao dos alertas automaticos (mesmo raciocinio; a leitura e o fallback).
+// ALERTAS_AVALIACAO_AUTOMATICA=0 desliga.
+iniciarAvaliacaoAutomatica();

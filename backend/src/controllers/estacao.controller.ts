@@ -3,6 +3,7 @@ import { PARAMETRO_ID } from '../models/estacao.model.js';
 import { usuarioDe } from '../middlewares/auth.middleware.js';
 import * as cruzamentoService from '../services/cruzamento.service.js';
 import * as estacaoService from '../services/estacao.service.js';
+import { solicitarAvaliacao } from '../services/disparoAlerta.service.js';
 import { enviar } from '../utils/resposta.js';
 import { validar } from '../utils/esquemas.js';
 
@@ -13,6 +14,8 @@ import { validar } from '../utils/esquemas.js';
 /** GET /estacoes (Administrador/Analista). */
 export async function listar(_req: Request, res: Response) {
   const { lista, resumo } = await estacaoService.listar();
+  // W04: o painel de estacoes tambem avalia os alertas (estacao offline), com intervalo minimo.
+  solicitarAvaliacao('leitura');
   enviar(res, 200, { status: 'sucesso', dados: lista, resumo });
 }
 
