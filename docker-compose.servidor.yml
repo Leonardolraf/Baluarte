@@ -3,7 +3,8 @@
 # Uso, na VM:
 #   docker compose -f docker-compose.yml -f docker-compose.servidor.yml --profile antivirus up -d --build backend clamav
 # Nenhum segredo neste arquivo: tudo vem do .env da raiz (fora do git). Variáveis lidas aqui:
-#   POSTGRES_PASSWORD (obrigatória), OSQUERY_ENROLL_SECRET, DOMINIO_INTERNO.
+#   POSTGRES_PASSWORD (obrigatória), OSQUERY_ENROLL_SECRET, DOMINIO_INTERNO, TRUST_PROXY,
+#   CAMPANHA_SEM_TRAVA_DOMINIO, EXIGIR_FUNNEL.
 # DOMINIO_INTERNO pode liberar endereços de pessoas (DT19); por isso fica só no .env, nunca aqui (DT20).
 #
 # Memória por serviço (DT36). Sem limite, um serviço que cresce pode tomar a VM inteira (7,8 GiB,
@@ -62,6 +63,14 @@ services:
       # Ativo cadastrado, de qualquer domínio). Vazio = off = só domínio interno (contrato intacto).
       # A VM liga pelo .env; sem esta linha o valor do .env não chega ao container (como o TRUST_PROXY).
       - CAMPANHA_SEM_TRAVA_DOMINIO=${CAMPANHA_SEM_TRAVA_DOMINIO:-}
+      # B39: =1 recusa (403 ORIGEM_NAO_PERMITIDA) a requisição sem `Tailscale-Funnel-Request: ?1`,
+      # que só o tailscaled escreve. Defesa extra de procedência do caminho, além da porta presa em
+      # 127.0.0.1 (quem alcança a porta por outra rota pode forjar o cabeçalho). Exceção: /health
+      # (healthcheck do Docker, por dentro do contêiner). O agente osquery de produção chega pelo
+      # Funnel e passa pela regra. Só este arquivo pode ligar: o padrão do código é desligado (dev,
+      # suítes e plano B não têm o cabeçalho). A VM liga pelo .env; sem esta linha o valor do .env
+      # não chega ao container. Qualquer valor fora de vazio/0/1 impede a API de subir.
+      - EXIGIR_FUNNEL=${EXIGIR_FUNNEL:-}
   db:
     image: postgres:17-alpine   # mesmo major do Supabase de onde veio o dump (restaurar um 17 num 16 falha)
     restart: unless-stopped
