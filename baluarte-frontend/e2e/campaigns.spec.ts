@@ -81,6 +81,35 @@ test.describe('Campanhas de phishing', () => {
     await expect(page).toHaveURL(/\/campaigns\/camp-\d+$/);
   });
 
+  // W05: o servidor dispara a agendada sozinho; antes disso dá para remarcar e cancelar.
+  test('remarca e cancela a campanha agendada antes do disparo', async ({ page }) => {
+    await page.goto('/campaigns/camp-005');
+    const cartao = page.getByTestId('agendamento-campanha');
+    await expect(cartao).toBeVisible();
+    await cartao.getByLabel('Remarcar para').fill('2099-01-02T09:00');
+    await cartao.getByRole('button', { name: 'Salvar nova data' }).click();
+    await expect(toast(page, 'Campanha remarcada')).toBeVisible();
+
+    await cartao.getByRole('button', { name: 'Cancelar campanha' }).click();
+    await cartao.getByRole('alertdialog').getByRole('button', { name: 'Confirmar cancelamento' }).click();
+    await expect(toast(page, 'Campanha cancelada')).toBeVisible();
+    await expect(page.getByTestId('cancelamento-campanha')).toContainText('cancelada manualmente');
+    await expect(cartao.getByRole('button', { name: 'Cancelar campanha' })).toHaveCount(0);
+  });
+
+  test('"Enviar agora" cria a campanha já enviada, sem agendamento', async ({ page }) => {
+    await page.goto('/campaigns/new');
+    await page.locator('#nome').fill('Simulação E2E – agora');
+    await page.getByRole('radio', { name: /Urgência/ }).check();
+    await page.locator('#destinatarios').fill('ana.lima@empresa.com');
+    await page.getByRole('radio', { name: 'Enviar agora' }).check();
+    await expect(page.locator('#agendamento')).toBeDisabled();
+    await page.getByRole('button', { name: 'Enviar agora' }).click();
+    await expect(toast(page, 'Campanha enviada com sucesso')).toBeVisible();
+    await expect(page).toHaveURL(/\/campaigns\/camp-\d+$/);
+    await expect(page.getByTestId('agendamento-campanha')).toHaveCount(0);
+  });
+
   test('relatório inexistente mostra não encontrado', async ({ page }) => {
     await page.goto('/campaigns/nao-existe');
     await expect(page.getByRole('heading', { name: 'Campanha não encontrada' })).toBeVisible();

@@ -22,6 +22,9 @@ import type {
   CampaignRecipient,
   CampaignReport,
   CampaignStatus,
+  CampaignCancelReason,
+  CampaignSchedule,
+  CampaignScheduleUpdate,
   CampaignTemplate,
   DashboardMetrics,
   FileScan,
@@ -220,6 +223,15 @@ export interface BackendCampaign {
   funil?: BackendFunnel;
   /** DT39: quem clicou e concluiu o treinamento (regra do detalhe). Ausente = desconhecido. */
   treinados?: number;
+  /**
+   * W05 (aditivo): agendamento real. Ausentes numa API anterior ao W05; nulos na campanha
+   * enviada na criação.
+   */
+  agendadaPara?: string | null;
+  disparadaEm?: string | null;
+  atrasoDisparoSegundos?: number | null;
+  canceladaEm?: string | null;
+  motivoCancelamento?: string | null;
 }
 
 export interface BackendFunnel {
@@ -237,6 +249,15 @@ export interface BackendCampaignReport {
   status: string;
   criadoEm: string;
   destinatarios: number;
+  /**
+   * W05 (aditivo): agendamento real. Ausentes numa API anterior ao W05; nulos na campanha
+   * enviada na criação.
+   */
+  agendadaPara?: string | null;
+  disparadaEm?: string | null;
+  atrasoDisparoSegundos?: number | null;
+  canceladaEm?: string | null;
+  motivoCancelamento?: string | null;
   funil: BackendFunnel;
   treinamentos: Array<{
     destinatario: string;
@@ -747,6 +768,34 @@ function countOrUnknown(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+const CANCEL_REASON_FROM_API: Record<string, CampaignCancelReason> = {
+  MANUAL: 'manual',
+  SEM_DESTINATARIOS_ELEGIVEIS: 'no_eligible_recipients',
+  CONFIRMACAO_ENVIO_EM_MASSA: 'mass_send_confirmation',
+};
+
+type BackendScheduleFields = Pick<
+  BackendCampaign,
+  'agendadaPara' | 'disparadaEm' | 'atrasoDisparoSegundos' | 'canceladaEm' | 'motivoCancelamento'
+>;
+
+/** W05: agendamento do servidor; `null` sem `agendadaPara` (enviada na criação ou API antiga). */
+export function toCampaignSchedule(raw: BackendScheduleFields): CampaignSchedule | null {
+  if (!raw.agendadaPara) return null;
+  const dispatchedAt = raw.disparadaEm ?? null;
+  const cancelledAt = raw.canceladaEm ?? null;
+  return {
+    at: raw.agendadaPara,
+    dispatchedAt,
+    delaySeconds: raw.atrasoDisparoSegundos ?? null,
+    cancelledAt,
+    cancelReason: raw.motivoCancelamento
+      ? (CANCEL_REASON_FROM_API[raw.motivoCancelamento] ?? 'manual')
+      : null,
+    pending: !dispatchedAt && !cancelledAt,
+  };
+}
+
 export function toCampaign(raw: BackendCampaign): Campaign {
   const status = CAMPAIGN_STATUS_FROM_LABEL[norm(raw.status)] ?? 'scheduled';
   // Quantos e-mails saíram é um dado do servidor (`enviados`), não uma dedução do status: a
@@ -755,19 +804,22 @@ export function toCampaign(raw: BackendCampaign): Campaign {
   // (API antiga), mantém a conta de antes — erra igual, nunca mais.
   const sent = raw.enviados ?? (status === 'scheduled' || status === 'draft' ? 0 : raw.destinatarios);
   const clicked = Math.round((raw.taxaClique / 100) * sent);
+  const schedule = toCampaignSchedule(raw);
   return {
     id: raw.id,
     name: raw.nome,
     template: TEMPLATE_FROM_LABEL[norm(raw.template)] ?? 'urgency',
     targetGroup: 'Colaboradores internos',
     status,
-    scheduledAt: raw.criadoEm,
-    startedAt: sent > 0 ? raw.criadoEm : null,
+    // W05: a data marcada; sem agendamento, a campanha saiu na criação.
+    scheduledAt: schedule?.at ?? raw.criadoEm,
+    startedAt: schedule ? schedule.dispatchedAt : sent > 0 ? raw.criadoEm : null,
     endedAt: status === 'completed' ? raw.criadoEm : null,
     createdBy: '—',
     createdAt: raw.criadoEm,
     trainingId: null,
     metrics: listMetrics(raw, sent, clicked),
+    schedule,
   };
 }
 
@@ -804,19 +856,21 @@ export function toCampaignReport(raw: BackendCampaignReport): CampaignReport {
   const status = CAMPAIGN_STATUS_FROM_LABEL[norm(raw.status)] ?? 'scheduled';
   const trained = raw.treinamentos.filter((t) => t.concluido).length;
   const metrics = metricsFromFunnel(raw.destinatarios, raw.funil, trained);
+  const schedule = toCampaignSchedule(raw);
   const campaign: Campaign = {
     id: raw.id,
     name: raw.nome,
     template: TEMPLATE_FROM_LABEL[norm(raw.template)] ?? 'urgency',
     targetGroup: 'Colaboradores internos',
     status,
-    scheduledAt: raw.criadoEm,
-    startedAt: metrics.sent > 0 ? raw.criadoEm : null,
+    scheduledAt: schedule?.at ?? raw.criadoEm,
+    startedAt: schedule ? schedule.dispatchedAt : metrics.sent > 0 ? raw.criadoEm : null,
     endedAt: status === 'completed' ? raw.criadoEm : null,
     createdBy: '—',
     createdAt: raw.criadoEm,
     trainingId: null,
     metrics,
+    schedule,
   };
   const recipients: CampaignRecipient[] = raw.treinamentos.map((t, i) => ({
     id: t.token ?? `${raw.id}-r${i}`,
@@ -1143,6 +1197,7 @@ export function fromCampaignInput(input: CampaignInput): {
   destinatarios: string[];
   template: string;
   confirmarEnvioTotal?: true;
+  agendarPara?: string;
 } {
   const destinatarios = Array.from(
     new Set(input.recipients.map((email) => email.trim().toLowerCase()).filter(Boolean)),
@@ -1154,6 +1209,21 @@ export function fromCampaignInput(input: CampaignInput): {
     template: TEMPLATE_TO_LABEL[input.template],
     // Aditivo: só vai no corpo quando a tela confirmou o envio em massa.
     ...(input.confirmMassSend ? { confirmarEnvioTotal: true as const } : {}),
+    // W05: sem "enviar agora", o servidor agenda e dispara sozinho na data (ISO com fuso: Z).
+    ...(input.sendNow ? {} : { agendarPara: new Date(input.scheduledAt).toISOString() }),
+  };
+}
+
+/** Corpo do PATCH /campanhas/:id (W05): só os campos que mudaram. */
+export function fromCampaignScheduleUpdate(update: CampaignScheduleUpdate): {
+  nome?: string;
+  template?: string;
+  agendarPara?: string;
+} {
+  return {
+    ...(update.name !== undefined ? { nome: update.name.trim() } : {}),
+    ...(update.template !== undefined ? { template: TEMPLATE_TO_LABEL[update.template] } : {}),
+    ...(update.scheduledAt !== undefined ? { agendarPara: new Date(update.scheduledAt).toISOString() } : {}),
   };
 }
 

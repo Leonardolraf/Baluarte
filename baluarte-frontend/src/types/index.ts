@@ -349,6 +349,36 @@ export interface Campaign {
   /** Módulo de treinamento contextual associado ao template; nulo quando a API não o expõe. */
   trainingId?: string | null;
   metrics: CampaignMetrics;
+  /**
+   * W05: agendamento real. `null`/ausente = campanha enviada na criação (ou API anterior ao W05,
+   * que nunca agendava de fato).
+   */
+  schedule?: CampaignSchedule | null;
+}
+
+/** Por que uma campanha agendada foi cancelada (a mão ou pelo disparo automático). */
+export type CampaignCancelReason = 'manual' | 'no_eligible_recipients' | 'mass_send_confirmation';
+
+/** Agendamento de uma campanha (W05): o servidor dispara sozinho quando chega a hora. */
+export interface CampaignSchedule {
+  /** Data e hora marcadas para o disparo (ISO 8601). */
+  at: string;
+  /** Quando o disparo automático aconteceu; `null` enquanto espera. */
+  dispatchedAt: string | null;
+  /** Atraso do disparo em segundos (servidor fora do ar na hora); `null` antes do disparo. */
+  delaySeconds: number | null;
+  cancelledAt: string | null;
+  cancelReason: CampaignCancelReason | null;
+  /** Ainda espera o disparo: dá para remarcar ou cancelar. */
+  pending: boolean;
+}
+
+/** Alteração de uma campanha agendada antes do disparo (W05). */
+export interface CampaignScheduleUpdate {
+  name?: string;
+  template?: CampaignTemplate;
+  /** Nova data e hora (ISO 8601). */
+  scheduledAt?: string;
 }
 
 export interface CampaignInput {
@@ -356,6 +386,8 @@ export interface CampaignInput {
   template: CampaignTemplate;
   targetGroup: string;
   scheduledAt: string;
+  /** W05: envia na criação, sem agendar (`agendarPara` fica fora do corpo). */
+  sendNow?: boolean;
   /** Destinatários internos (somente domínio corporativo). */
   recipients: string[];
   /**

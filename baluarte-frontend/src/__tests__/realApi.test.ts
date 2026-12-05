@@ -766,6 +766,8 @@ describe('realApi — campanhas e treinamento', () => {
       destinatario: 'a@empresa.com',
       destinatarios: ['a@empresa.com', 'b@empresa.com'],
       template: 'autoridade',
+      // W05: a data local do formulário vai como ISO com fuso.
+      agendarPara: new Date('2026-11-01T09:00').toISOString(),
     });
     expect(created).toMatchObject({
       id: 'c-9',
@@ -775,6 +777,41 @@ describe('realApi — campanhas e treinamento', () => {
       scheduledAt: '2026-11-01T09:00',
     });
     expect(created.metrics.recipients).toBe(2);
+  });
+
+  it('W05: remarca pelo PATCH, cancela pelo POST e lê o agendamento do relatório', async () => {
+    const report = (extra: Record<string, unknown>) =>
+      ok({
+        ...campaign(),
+        agendadaPara: '2026-12-20T12:00:00.000Z',
+        funil: {
+          enviados: { valor: 0, pct: 0 },
+          abertos: { valor: 0, pct: 0 },
+          clicados: { valor: 0, pct: 0 },
+          submeteram: { valor: 0, pct: 0 },
+          reportaram: { valor: 0, pct: 0 },
+        },
+        treinamentos: [],
+        ...extra,
+      });
+    on('PATCH /campanhas/c-1', report({}));
+    const remarcada = await realApi.updateScheduledCampaign('c-1', {
+      scheduledAt: '2026-12-20T12:00:00.000Z',
+    });
+    expect(body()).toEqual({ agendarPara: '2026-12-20T12:00:00.000Z' });
+    expect(remarcada.campaign.schedule).toMatchObject({ at: '2026-12-20T12:00:00.000Z', pending: true });
+
+    on(
+      'POST /campanhas/c-1/cancelamento',
+      report({ status: 'CANCELADA', canceladaEm: '2026-12-06T10:00:00.000Z', motivoCancelamento: 'MANUAL' }),
+    );
+    const cancelada = await realApi.cancelScheduledCampaign('c-1');
+    expect(cancelada.campaign.status).toBe('cancelled');
+    expect(cancelada.campaign.schedule).toMatchObject({ pending: false, cancelReason: 'manual' });
+
+    on('POST /campanhas/c-2/cancelamento', fail(409, 'CAMPANHA_JA_DISPARADA', 'Campanha já disparada'));
+    const err = await rejection(realApi.cancelScheduledCampaign('c-2'));
+    expect([err.status, err.code]).toEqual([409, 'CAMPANHA_JA_DISPARADA']);
   });
 
   it('envio em massa: confirmarEnvioTotal só vai quando a tela confirmou; a recusa do servidor chega intacta', async () => {

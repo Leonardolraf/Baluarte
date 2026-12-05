@@ -148,3 +148,28 @@ describe('formulário de campanha por departamento (Melhorias #1 e #2)', () => {
     await waitFor(() => expect(grupo.querySelector('input[type="checkbox"]')).toBeNull());
   });
 });
+
+describe('quando enviar (W05)', () => {
+  it('padrão: agenda e manda a data do formulário', async () => {
+    const criar = vi.spyOn(mockApi, 'createCampaign');
+    renderizar();
+    await preencherCampanhaValida();
+    expect(screen.getByRole('radio', { name: 'Agendar' })).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Agendar campanha' }));
+    await waitFor(() => expect(criar).toHaveBeenCalledTimes(1));
+    const entrada = criar.mock.calls[0]![0];
+    expect(entrada.sendNow).toBeUndefined();
+    expect(new Date(entrada.scheduledAt).getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('"Enviar agora" desliga a data, troca o botão e envia com sendNow', async () => {
+    const criar = vi.spyOn(mockApi, 'createCampaign');
+    renderizar();
+    await preencherCampanhaValida();
+    fireEvent.click(screen.getByRole('radio', { name: 'Enviar agora' }));
+    expect(screen.getByLabelText(/Agendar para/i)).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar agora' }));
+    await waitFor(() => expect(criar).toHaveBeenCalledTimes(1));
+    expect(criar.mock.calls[0]![0].sendNow).toBe(true);
+  });
+});

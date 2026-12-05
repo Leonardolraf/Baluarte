@@ -28,6 +28,8 @@ interface CampaignFormValues {
   template: CampaignTemplate | '';
   targetGroup: string;
   scheduledAt: string;
+  /** W05: agendar (o servidor dispara sozinho na data) ou enviar na criação. */
+  sendMode: 'schedule' | 'now';
   recipients: string;
 }
 
@@ -65,7 +67,9 @@ const NAME_MAX = 80;
 // DT20: a tela só mostra os domínios; quem recusa destinatário de fora é a API (DESTINATARIO_EXTERNO).
 const INTERNAL_LABEL = INTERNAL_DOMAINS.join(', ');
 const RECIPIENTS_HINT = `Um e-mail por linha ou separados por vírgula/ponto e vírgula. Somente internos (${INTERNAL_LABEL}) ou liberados no servidor.`;
-const SCHEDULE_HINT = 'A campanha dispara automaticamente na data e hora informadas.';
+const SCHEDULE_HINT =
+  'O servidor dispara a campanha sozinho na data e hora informadas; até lá dá para remarcar ou cancelar.';
+const SEND_NOW_HINT = 'Os e-mails da simulação saem assim que a campanha for criada.';
 const TEMPLATE_ERROR_ID = 'template-error';
 /** A API real atual aceita um destinatário por campanha (ver `FEATURES.multiRecipientCampaigns`). */
 const SINGLE_RECIPIENT_NOTICE = 'Esta API aceita um destinatário por campanha.';
@@ -137,6 +141,7 @@ export default function CampaignFormPage() {
     template: '',
     targetGroup: '',
     scheduledAt: toDateTimeLocalValue(new Date(Date.now() + ONE_DAY_MS)),
+    sendMode: 'schedule',
     recipients: '',
   }));
 
@@ -168,6 +173,7 @@ export default function CampaignFormPage() {
   const [massSend, setMassSend] = useState<{ values: CampaignFormValues; total: number } | null>(null);
 
   const selectedTemplate = watch('template');
+  const sendNow = watch('sendMode') === 'now';
   const recipientsRaw = watch('recipients');
   const validRecipients = useMemo(() => analyzeRecipients(recipientsRaw).valid.length, [recipientsRaw]);
 
@@ -245,7 +251,9 @@ export default function CampaignFormPage() {
       name: values.name.trim(),
       template: values.template,
       targetGroup: values.targetGroup,
-      scheduledAt: new Date(values.scheduledAt).toISOString(),
+      scheduledAt:
+        values.sendMode === 'now' ? new Date().toISOString() : new Date(values.scheduledAt).toISOString(),
+      ...(values.sendMode === 'now' ? { sendNow: true } : {}),
       recipients: analyzeRecipients(values.recipients).valid,
       // Nunca manda `false`: o contrato pede o campo ausente ou `true`.
       ...(confirmMassSend ? { confirmMassSend: true } : {}),
@@ -253,7 +261,9 @@ export default function CampaignFormPage() {
 
     try {
       const created = await trackOperation(api.createCampaign(input));
-      notify.success('Campanha agendada com sucesso');
+      notify.success(
+        values.sendMode === 'now' ? 'Campanha enviada com sucesso' : 'Campanha agendada com sucesso',
+      );
       navigate(`/campaigns/${created.id}`);
     } catch (err) {
       // #2: o servidor é quem trava o envio em massa. A tela só pergunta e reenvia.
@@ -326,7 +336,7 @@ export default function CampaignFormPage() {
                   Cancelar
                 </Button>
                 <Button type="submit" loading={isSubmitting} leftIcon={<Icons.CalendarIcon size={16} />}>
-                  Agendar campanha
+                  {sendNow ? 'Enviar agora' : 'Agendar campanha'}
                 </Button>
               </div>
             }
@@ -587,23 +597,56 @@ export default function CampaignFormPage() {
                   </p>
                 </fieldset>
 
+                {/* W05: a campanha agendada é disparada pelo servidor na data; "enviar agora" sai na criação. */}
+                <fieldset data-testid="quando-enviar" className="min-w-0">
+                  <legend className="mb-1.5 block text-sm font-medium text-slate-700 dark:text-slate-200">
+                    Quando enviar
+                  </legend>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:gap-6">
+                    {(
+                      [
+                        ['schedule', 'Agendar'],
+                        ['now', 'Enviar agora'],
+                      ] as const
+                    ).map(([mode, label]) => (
+                      <label
+                        key={mode}
+                        htmlFor={`envio-${mode}`}
+                        className="flex cursor-pointer items-center gap-2 text-sm text-ink dark:text-white"
+                      >
+                        <input
+                          id={`envio-${mode}`}
+                          type="radio"
+                          value={mode}
+                          className="h-4 w-4 border-slate-300 text-ink focus:ring-ink dark:border-slate-600 dark:bg-slate-900 dark:text-white dark:focus:ring-white"
+                          {...register('sendMode')}
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
                 <FormField
                   label="Agendar para"
                   htmlFor="agendamento"
-                  required
-                  error={scheduledAtError}
-                  hint={SCHEDULE_HINT}
+                  required={!sendNow}
+                  error={sendNow ? undefined : scheduledAtError}
+                  hint={sendNow ? SEND_NOW_HINT : SCHEDULE_HINT}
                 >
                   <Input
                     id="agendamento"
                     type="datetime-local"
                     min={toDateTimeLocalValue(new Date())}
-                    invalid={Boolean(scheduledAtError)}
+                    disabled={sendNow}
+                    invalid={!sendNow && Boolean(scheduledAtError)}
                     aria-describedby={describedBy('agendamento', {
-                      error: scheduledAtError,
-                      hint: SCHEDULE_HINT,
+                      error: sendNow ? undefined : scheduledAtError,
+                      hint: sendNow ? SEND_NOW_HINT : SCHEDULE_HINT,
                     })}
-                    {...register('scheduledAt', { validate: validateSchedule })}
+                    {...register('scheduledAt', {
+                      validate: (value, values) => values.sendMode === 'now' || validateSchedule(value),
+                    })}
                   />
                 </FormField>
 

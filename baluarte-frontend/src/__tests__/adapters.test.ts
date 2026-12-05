@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   fromCampaignInput,
+  fromCampaignScheduleUpdate,
+  toCampaignSchedule,
   toCampaign,
   type BackendCampaign,
   toVulnerability,
@@ -66,6 +68,86 @@ describe('services/adapters — campanha com vários destinatários', () => {
       destinatario: 'ana.souza@empresa.com',
       destinatarios: ['ana.souza@empresa.com', 'bruno.lima@empresa.com'],
       template: 'autoridade',
+      // W05: agendada de verdade; o servidor dispara na data.
+      agendarPara: '2026-10-01T09:00:00.000Z',
+    });
+  });
+
+  it('W05: "enviar agora" não manda agendarPara; a data local vira ISO com fuso', () => {
+    const base = {
+      name: 'Agora',
+      template: 'urgency' as const,
+      targetGroup: '',
+      scheduledAt: '2026-12-20T09:00',
+      recipients: ['a@empresa.com'],
+    };
+    expect(fromCampaignInput({ ...base, sendNow: true })).not.toHaveProperty('agendarPara');
+    expect(fromCampaignInput(base).agendarPara).toBe(new Date('2026-12-20T09:00').toISOString());
+  });
+});
+
+describe('services/adapters — agendamento da campanha (W05)', () => {
+  const base = {
+    id: 'c-1',
+    nome: 'X',
+    template: 'urgencia',
+    status: 'AGENDADA',
+    destinatarios: 2,
+    taxaClique: 0,
+    criadoEm: '2026-12-01T10:00:00.000Z',
+  };
+
+  it('sem agendadaPara (enviada na criação ou API antiga): schedule nulo e scheduledAt = criação', () => {
+    expect(toCampaignSchedule({})).toBeNull();
+    const c = toCampaign({ ...base, enviados: 2 });
+    expect(c.schedule).toBeNull();
+    expect(c.scheduledAt).toBe(base.criadoEm);
+    expect(c.startedAt).toBe(base.criadoEm);
+  });
+
+  it('agendada esperando: pendente, scheduledAt = data marcada, ainda não iniciada', () => {
+    const c = toCampaign({ ...base, agendadaPara: '2026-12-10T12:00:00.000Z', enviados: 0 });
+    expect(c.schedule).toEqual({
+      at: '2026-12-10T12:00:00.000Z',
+      dispatchedAt: null,
+      delaySeconds: null,
+      cancelledAt: null,
+      cancelReason: null,
+      pending: true,
+    });
+    expect(c.scheduledAt).toBe('2026-12-10T12:00:00.000Z');
+    expect(c.startedAt).toBeNull();
+  });
+
+  it('disparada com atraso e cancelada com motivo', () => {
+    const disparada = toCampaign({
+      ...base,
+      status: 'ATIVA',
+      agendadaPara: '2026-12-10T12:00:00.000Z',
+      disparadaEm: '2026-12-10T14:00:00.000Z',
+      atrasoDisparoSegundos: 7200,
+    });
+    expect(disparada.schedule).toMatchObject({ pending: false, delaySeconds: 7200 });
+    expect(disparada.startedAt).toBe('2026-12-10T14:00:00.000Z');
+    const cancelada = toCampaign({
+      ...base,
+      status: 'CANCELADA',
+      agendadaPara: '2026-12-10T12:00:00.000Z',
+      disparadaEm: '2026-12-10T12:00:05.000Z',
+      canceladaEm: '2026-12-10T12:00:05.000Z',
+      motivoCancelamento: 'SEM_DESTINATARIOS_ELEGIVEIS',
+    });
+    expect(cancelada.status).toBe('cancelled');
+    expect(cancelada.schedule).toMatchObject({ pending: false, cancelReason: 'no_eligible_recipients' });
+  });
+
+  it('PATCH leva só o que mudou, com o template no rótulo da API', () => {
+    expect(fromCampaignScheduleUpdate({ name: ' Nova ', template: 'curiosity' })).toEqual({
+      nome: 'Nova',
+      template: 'curiosidade',
+    });
+    expect(fromCampaignScheduleUpdate({ scheduledAt: '2026-12-20T09:00:00.000Z' })).toEqual({
+      agendarPara: '2026-12-20T09:00:00.000Z',
     });
   });
 });

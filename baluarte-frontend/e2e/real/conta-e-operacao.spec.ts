@@ -95,8 +95,24 @@ test.describe('Modo real (backend Express)', () => {
         headers: { Authorization: `Bearer ${token}` },
       });
       expect(report.ok()).toBeTruthy();
-      const body = (await report.json()) as { dados: { destinatarios: number } };
+      const body = (await report.json()) as {
+        dados: { destinatarios: number; agendadaPara: string | null; status: string };
+      };
       expect(body.dados.destinatarios).toBe(2);
+      // W05: o formulário agenda de verdade (o servidor dispara na data, não na criação).
+      expect(body.dados.agendadaPara).not.toBeNull();
+      expect(body.dados.status).toBe('AGENDADA');
+
+      // Cancelar antes do disparo pela tela: o servidor grava e nenhum e-mail sai.
+      const cartao = page.getByTestId('agendamento-campanha');
+      await cartao.getByRole('button', { name: 'Cancelar campanha' }).click();
+      await cartao.getByRole('alertdialog').getByRole('button', { name: 'Confirmar cancelamento' }).click();
+      await expect(toast(page, 'Campanha cancelada')).toBeVisible();
+      const cancelada = await request.get(`${API_URL}/campanhas/${encodeURIComponent(createdId)}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const corpo = (await cancelada.json()) as { dados: { status: string; motivoCancelamento: string } };
+      expect(corpo.dados).toMatchObject({ status: 'CANCELADA', motivoCancelamento: 'MANUAL' });
     } finally {
       // Não deixa simulação de teste no banco de demonstração.
       if (createdId) await apiDelete(request, token, `/campanhas/${encodeURIComponent(createdId)}`);

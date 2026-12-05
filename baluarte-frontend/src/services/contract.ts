@@ -12,6 +12,7 @@ import type {
   Campaign,
   CampaignFilters,
   CampaignInput,
+  CampaignScheduleUpdate,
   CampaignReport,
   ChangePasswordInput,
   CreatedUser,
@@ -124,6 +125,10 @@ export interface BaluarteApi {
   listCampaigns(filters?: CampaignFilters): Promise<Campaign[]>;
   getCampaignReport(id: string): Promise<CampaignReport>;
   createCampaign(input: CampaignInput): Promise<Campaign>;
+  /** W05: remarca, renomeia ou troca o modelo da campanha agendada antes do disparo. */
+  updateScheduledCampaign(id: string, update: CampaignScheduleUpdate): Promise<CampaignReport>;
+  /** W05: cancela a campanha agendada antes do disparo (nenhum e-mail sai). */
+  cancelScheduledCampaign(id: string): Promise<CampaignReport>;
   /**
    * Destinatários elegíveis de um ou mais departamentos (ou de todos) para preencher o
    * formulário de campanha (Administrador/Analista). O envio continua por `recipients` em
