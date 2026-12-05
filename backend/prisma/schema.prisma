@@ -34,9 +34,6 @@ model User {
   // Marca o ultimo logout: tokens JWT emitidos antes disso deixam de valer (sair encerra
   // as sessoes abertas em todos os dispositivos).
   sessaoEncerradaEm DateTime?
-  // Aceite dos termos de uso (#5): nulo = ainda nao aceitou. Quem bloqueia os recursos ate o
-  // aceite e a API; o banco so guarda o instante.
-  termosAceitosEm DateTime?
   departmentId String?
   department   Department? @relation(fields: [departmentId], references: [id], onDelete: Restrict)
   preferencias NotificationPreference?

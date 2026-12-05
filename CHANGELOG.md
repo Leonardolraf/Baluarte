@@ -2,6 +2,25 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — Coluna `User.termosAceitosEm` removida (B40)
+
+- **Migration `20261205160000_remover_termos_aceitos_em`:** `ALTER TABLE "User" DROP COLUMN "termosAceitosEm"`.
+  A coluna veio da `20261014120000_termos_aceite` (#5) e ficou sem leitor desde que o gate de termos
+  foi substituído pela ciência versionada do aviso de monitoramento (19/10/2026). Antes do drop,
+  `git grep termosAceitosEm` em `backend/src`, `baluarte-frontend/` e nos testes não achou leitura nem
+  escrita; o único escritor era o `seed-demo.ts`, que gravava o instante como dado morto e deixou de
+  gravar. **Destrutiva:** os instantes gravados se perdem (no levantamento de 19/10 eram 0 de 212
+  contas preenchidas na produção; não foi medido de novo).
+- **`schema.prisma`** sem o campo; `migrate reset` + `migrate diff --exit-code` sem diferença num banco
+  local descartável.
+- **Teste de banco:** `tests/melhorias-banco.test.ts` passa a conferir que a coluna não existe mais na
+  `User` (com controle de que a consulta enxerga as colunas) e que as duas migrations estão aplicadas;
+  substitui o teste que conferia a coluna parada, então a contagem de testes de banco não muda.
+- **Documentação:** a seção "Termos de uso" do `CLAUDE.md` e do `README.md` foi reescrita para o gate
+  de ciência (`exigeCienciaAviso`, `403 CIENCIA_AVISO_PENDENTE`, rotas liberadas sem ciência) e o `termos` saiu da
+  lista de funcionalidades da arquitetura em camadas.
+
+
 ## 2026-12-05 — Papel de aplicação no banco, sem poder desligar a trava da auditoria (B38)
 
 A API conectava com o papel dono das tabelas, que pode `ALTER TABLE "AuditLog" DISABLE TRIGGER` e,
