@@ -56,12 +56,19 @@ qualquer domínio (gmail, outlook e outros). A segunda condição da política �
 gate de "cadastrado e Ativo" — continua valendo; endereço não cadastrado segue
 recusado.
 
-**Regra de operação: em produção, `CAMPANHA_SEM_TRAVA_DOMINIO` fica desligado
-(`0` ou ausente).** Ligado, ele destina-se apenas a ambiente de teste local. O
-flag não é verificado na subida da API: mantê-lo desligado em produção é
-responsabilidade da operação, não uma trava do código.
+**Em produção, `CAMPANHA_SEM_TRAVA_DOMINIO` fica desligado (`0` ou ausente), e
+isso é garantido pelo código.** Com `NODE_ENV=production` e o flag ligado, a API
+**recusa subir** — falha rápido no boot, com mensagem que cita o nome da variável
+(`validarTravaDominio()`, chamada em `src/server.ts` e `backend/api/index.ts`,
+junto de `validarDominioInterno()` e `validarChavesJwt()`). O flag destina-se
+apenas a ambiente de teste local. **Fora de produção segue sendo só convenção:**
+o flag continua permitido para teste e não derruba a subida.
 
-Ligar o flag em produção tem três consequências:
+Por que a guarda não quebra a produção atual: o padrão do flag é desligado, e a
+VM roda com ele em `0` — então a guarda não dispara no boot de hoje.
+
+Ligar o flag em produção (antes desta guarda, ou tentando subir com ele agora)
+tem três consequências:
 
 - **Vetor de abuso:** a campanha deixa de estar limitada a alvos internos, o que
   contraria o propósito da ferramenta.
