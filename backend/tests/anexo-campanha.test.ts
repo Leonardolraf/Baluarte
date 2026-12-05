@@ -44,7 +44,8 @@ function falsoClamd(socket: Socket) {
 }
 
 const FRONTEND = 'http://localhost:5173';
-const LINK = new RegExp(`${FRONTEND}/t/([0-9a-f]{64})(?!/)`);
+// O CTA da isca leva a pagina de login falsa (#7); o token sai de /t/<token>/acesso.
+const LINK = new RegExp(`${FRONTEND}/t/([0-9a-f]{64})/acesso`);
 
 let admin = '';
 let analista = '';

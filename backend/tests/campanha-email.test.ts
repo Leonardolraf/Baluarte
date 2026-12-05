@@ -1,7 +1,7 @@
 // B19: e-mail simulado da campanha de phishing. POST /campaigns envia a cada destinatario
-// o e-mail do template com o link rastreavel (/t/<token>) e o de reporte
-// (/t/<token>/reportar); o token do e-mail abre o treinamento e registra o reporte
-// (POST /treinamentos/link/:token/reportar, publico e idempotente). Banco isolado (helpers.ts).
+// o e-mail do template com o CTA para a pagina de login falsa (/t/<token>/acesso, #7) e o
+// link de reporte (/t/<token>/reportar); o token do e-mail abre o treinamento e registra o
+// reporte (POST /treinamentos/link/:token/reportar, publico e idempotente). Banco isolado.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -26,7 +26,8 @@ const { caixaDeSaida, foiTransacional } = await import('../src/config/email.js')
 const { hashToken } = await import('../src/utils/tokens.js');
 
 const FRONTEND = 'http://localhost:5173';
-const LINK = new RegExp(`${FRONTEND}/t/([0-9a-f]{64})(?!/)`);
+// O CTA da isca leva a pagina de login falsa (#7): o token sai de /t/<token>/acesso.
+const LINK = new RegExp(`${FRONTEND}/t/([0-9a-f]{64})/acesso`);
 const LINK_REPORTE = new RegExp(`${FRONTEND}/t/([0-9a-f]{64})/reportar`);
 
 let admin = '';

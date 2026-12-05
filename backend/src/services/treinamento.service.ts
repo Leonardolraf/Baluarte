@@ -143,3 +143,35 @@ export async function reportar(token: string) {
   }
   return { reportado: true, reportadoEm: reportouEm };
 }
+
+/**
+ * Submissao do formulario de login falso pelo mesmo token do e-mail (#7). Registra SO o evento:
+ * a senha digitada nunca chega aqui (a pagina envia apenas o sinal) e nada do corpo e lido.
+ * Submeter implica ter clicado, entao registra o clique se ainda nao houver — o mesmo caminho do
+ * `abrirPeloLink` —, para o funil nunca mostrar "submeteram" acima de "clicados" (licao do
+ * "ausencia de dado nao e ausencia de risco"). Idempotente: a primeira submissao vale; as
+ * seguintes devolvem a mesma data. Grava `submeteuEm`, audita `SUBMETER_CREDENCIAL_PHISHING` e
+ * pede a avaliacao de alertas (W04): submeter e sinal mais forte que o clique.
+ */
+export async function submeterPeloLink(token: string) {
+  const evento = await repo.eventoPeloLink(token);
+  if (!evento) falhar(404, 'Link de campanha não encontrado', 'LINK_NAO_ENCONTRADO');
+  if (!evento.clicadoEm) {
+    const agora = new Date();
+    await repo.marcarClique(evento.id, agora, evento.abertoEm ?? agora);
+    await registrarAuditoria(evento.userId, 'CLIQUE_LINK_PHISHING', `${evento.campaign.nome} / ${evento.destinatario}`);
+    solicitarAvaliacao('evento');
+  }
+  let submeteuEm = evento.submeteuEm;
+  if (!submeteuEm) {
+    const agora = new Date();
+    if (await repo.marcarSubmissao(evento.id, agora)) {
+      submeteuEm = agora;
+      await registrarAuditoria(evento.userId, 'SUBMETER_CREDENCIAL_PHISHING', `${evento.campaign.nome} / ${evento.destinatario}`);
+      solicitarAvaliacao('evento');
+    } else {
+      submeteuEm = await repo.dataDaSubmissao(evento.id);
+    }
+  }
+  return { submetido: true, submetidoEm: submeteuEm };
+}

@@ -186,6 +186,7 @@ describe('e-mail simulado da campanha', () => {
   it('links só para o frontend da plataforma', () => {
     assert.deepEqual(linksCampanha('abc'), {
       treinamento: 'http://localhost:5173/t/abc',
+      acesso: 'http://localhost:5173/t/abc/acesso',
       reportar: 'http://localhost:5173/t/abc/reportar',
     });
   });
@@ -197,7 +198,8 @@ describe('e-mail simulado da campanha', () => {
       assuntos.add(m.assunto);
       assert.equal(m.para, dest.email);
       assert.match(m.texto, /Ana/);
-      assert.ok(m.texto.includes(`/t/${dest.token}`));
+      // O CTA da isca leva a pagina de login falsa (#7); o rodape, ao reporte.
+      assert.ok(m.texto.includes(`/t/${dest.token}/acesso`));
       assert.ok(m.texto.includes(`/t/${dest.token}/reportar`));
       assert.match(m.texto, /SIMULAÇÃO DE PHISHING/);
       // Nenhum link fora do frontend da plataforma.

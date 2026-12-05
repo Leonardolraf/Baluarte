@@ -48,6 +48,7 @@ import type {
   AlertRule,
   AlertRuleInput,
   PhishingReportResult,
+  PhishingSubmitResult,
   ScanConfig,
   ScanMode,
   ScanReport,
@@ -828,6 +829,16 @@ export const realApi: BaluarteApi = {
       url: `/treinamentos/link/${encodeURIComponent(token)}/reportar`,
     });
     return { reported: true, reportedAt: raw.reportadoEm };
+  },
+
+  // Página de login falsa (#7): envia SÓ o sinal de submissão. Nenhum valor de campo — jamais a
+  // senha — vai no corpo: a senha nunca sai do navegador.
+  async submitPhishingCredentials(token: string): Promise<PhishingSubmitResult> {
+    const raw = await request<{ submetido: boolean; submetidoEm: string }>({
+      method: 'POST',
+      url: `/treinamentos/link/${encodeURIComponent(token)}/submeter`,
+    });
+    return { submitted: true, submittedAt: raw.submetidoEm };
   },
 
   async getTrainingOverview(): Promise<TrainingOverview> {

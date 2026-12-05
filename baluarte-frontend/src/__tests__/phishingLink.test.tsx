@@ -262,3 +262,47 @@ describe('/t/:token (treinamento pelo link, sem login)', () => {
     expect(screen.getByText(/link é inválido/)).toBeInTheDocument();
   });
 });
+
+describe('mockApi — submissão do login falso (#7)', () => {
+  it('registra a submissão e o clique, e é idempotente', async () => {
+    const antes = await mockApi.getTrainingByLink(TOKEN_SEM_CLIQUE); // valida o token
+    expect(antes.id).toBe(TOKEN_SEM_CLIQUE);
+    const first = await mockApi.submitPhishingCredentials(TOKEN_SEM_CLIQUE);
+    expect(first.submitted).toBe(true);
+    const second = await mockApi.submitPhishingCredentials(TOKEN_SEM_CLIQUE);
+    expect(second.submittedAt).toBe(first.submittedAt); // a primeira submissão vale
+  });
+
+  it('token desconhecido dá 404', async () => {
+    await expect(mockApi.submitPhishingCredentials('nao-existe')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('/t/:token/acesso (login falso, #7)', () => {
+  it('ao enviar, manda SÓ o token (nunca a senha) e cai no treinamento com o aviso', async () => {
+    const spy = vi.spyOn(mockApi, 'submitPhishingCredentials');
+    renderAnonymous(`/t/${TOKEN}/acesso`);
+
+    expect(await screen.findByRole('heading', { name: 'Acesse sua conta' })).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/e-mail/i), 'vitima@empresa.com');
+    await userEvent.type(screen.getByLabelText(/senha/i), 'SenhaSuperSecreta123');
+    await userEvent.click(screen.getByRole('button', { name: 'Entrar' }));
+
+    // O JavaScript da página envia apenas o sinal (o token). A senha digitada nunca é argumento.
+    await waitFor(() => expect(spy).toHaveBeenCalledWith(TOKEN));
+    for (const call of spy.mock.calls) {
+      expect(call).toEqual([TOKEN]);
+      expect(JSON.stringify(call)).not.toContain('SenhaSuperSecreta123');
+    }
+
+    // Logo depois, o treinamento aparece com o aviso de que caiu numa página falsa.
+    expect(await screen.findByText(/simulação de phishing/i)).toBeInTheDocument();
+    expect(screen.getByText(/página falsa/i)).toBeInTheDocument();
+  });
+
+  it('link inválido mostra aviso em vez do formulário', async () => {
+    renderAnonymous('/t/nao-existe/acesso');
+    expect(await screen.findByRole('heading', { name: 'Link inválido' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Entrar' })).not.toBeInTheDocument();
+  });
+});

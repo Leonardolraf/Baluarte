@@ -48,3 +48,19 @@ export async function reportar(req: Request, res: Response) {
   const dados = await treinamentoService.reportar(req.params.token);
   return enviar(res, 200, { status: 'sucesso', mensagem: 'E-mail reportado. Obrigado por avisar a equipe de segurança.', dados });
 }
+
+/**
+ * POST /treinamentos/link/:token/submeter (publico). Submissao do formulario de login falso (#7).
+ * O corpo da requisicao e IGNORADO de proposito: a pagina falsa envia so o sinal de submissao, e
+ * nenhum valor dos campos — jamais a senha — e lido, gravado ou logado. Idempotente, no estilo do
+ * /reportar: so o EVENTO (submeteuEm) fica, para a metrica "Submeteram credenciais" do funil e o
+ * treinamento na hora.
+ */
+export async function submeterPeloLink(req: Request, res: Response) {
+  const dados = await treinamentoService.submeterPeloLink(req.params.token);
+  return enviar(res, 200, {
+    status: 'sucesso',
+    mensagem: 'Isto era uma simulação de phishing. Você acabou de enviar seus dados em uma página falsa — mas nada do que você digitou foi guardado.',
+    dados,
+  });
+}

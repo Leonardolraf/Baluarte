@@ -36,6 +36,7 @@ import type {
   AlertRule,
   AlertRuleInput,
   PhishingReportResult,
+  PhishingSubmitResult,
   ScanConfig,
   ScanMode,
   ScanReport,
@@ -158,6 +159,11 @@ export interface BaluarteApi {
   completeTrainingByLink(token: string): Promise<Training>;
   /** Rodapé do e-mail simulado (/t/:token/reportar): registra o reporte; idempotente. */
   reportPhishing(token: string): Promise<PhishingReportResult>;
+  /**
+   * Página de login falsa (/t/:token/acesso, #7): registra SÓ o evento da submissão (idempotente).
+   * Nenhum valor dos campos — nunca a senha — é enviado ao servidor.
+   */
+  submitPhishingCredentials(token: string): Promise<PhishingSubmitResult>;
 
   // Usuários (RBAC)
   listUsers(): Promise<User[]>;

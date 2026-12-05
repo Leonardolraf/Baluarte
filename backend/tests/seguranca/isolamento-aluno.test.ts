@@ -51,6 +51,7 @@ const PUBLICAS = [
   'POST /login',
   'POST /treinamentos/link/:token/concluir',
   'POST /treinamentos/link/:token/reportar',
+  'POST /treinamentos/link/:token/submeter',
 ];
 
 type Camada = { route?: { path: string; methods: Record<string, boolean>; stack: { handle: unknown }[] } };
