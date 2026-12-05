@@ -3,7 +3,10 @@
 #
 # - backend: npm ci, prisma generate, typecheck e `npm test` inteiro contra um Postgres 17
 #   descartável (serviço do Actions, mesmo major da produção, B37). Os testes criam um banco
-#   baluarte_test_<arquivo> por arquivo nesse servidor (tests/helpers.ts).
+#   baluarte_test_<arquivo> por arquivo nesse servidor (tests/helpers.ts). O DATABASE_URL abaixo é
+#   o DONO (B38): o helper roda as migrations com ele, cria o papel de aplicação
+#   `baluarte_app_teste` pelo scripts/papel-aplicacao.ts e passa a app e os seeds para esse papel,
+#   como em produção. O tests/papel-aplicacao.test.ts prova que o papel não desliga a trava do AuditLog.
 # - frontend: npm ci, lint, Vitest, build e o Playwright em modo mock (chrome-desktop e
 #   chrome-mobile, no Google Chrome que já vem instalado no runner ubuntu-24.04).
 #

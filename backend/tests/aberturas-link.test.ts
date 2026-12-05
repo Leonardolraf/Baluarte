@@ -286,17 +286,20 @@ describe(`retenção LGPD de ${RETENCAO_DADOS_ABERTURA_DIAS} dias`, () => {
 describe('falha ao gravar a abertura não derruba o link', () => {
   it('com o INSERT e o UPDATE em CampaignLinkHit recusados, o treinamento abre e o clique é registrado', async () => {
     const c = await campanhaCom(ana);
-    // Simula a tabela indisponivel so neste banco isolado de teste.
-    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION teste_recusa_abertura() RETURNS trigger LANGUAGE plpgsql AS $$
+    // Simula a tabela indisponivel so neste banco isolado de teste. Criar trigger e funcao e DDL:
+    // vai com a credencial do dono (B38); a app conecta com o papel de aplicacao, que nao pode.
+    const { prismaDono } = await import('./helpers.js');
+    const dono = await prismaDono();
+    await dono.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION teste_recusa_abertura() RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN RAISE EXCEPTION 'abertura recusada pelo teste'; END $$`);
-    await prisma.$executeRawUnsafe(`CREATE TRIGGER teste_recusa_abertura BEFORE INSERT OR UPDATE ON "CampaignLinkHit"
+    await dono.$executeRawUnsafe(`CREATE TRIGGER teste_recusa_abertura BEFORE INSERT OR UPDATE ON "CampaignLinkHit"
       FOR EACH ROW EXECUTE FUNCTION teste_recusa_abertura()`);
     // Linha velha para o expurgo ter o que atualizar (e falhar tambem).
-    await prisma.$executeRawUnsafe(`ALTER TABLE "CampaignLinkHit" DISABLE TRIGGER teste_recusa_abertura`);
+    await dono.$executeRawUnsafe(`ALTER TABLE "CampaignLinkHit" DISABLE TRIGGER teste_recusa_abertura`);
     await prisma.campaignLinkHit.create({
       data: { campaignEventId: c.eventoDe(ana.email), ip: '192.0.2.10', registradoEm: new Date(Date.now() - 120 * DIA_MS) },
     });
-    await prisma.$executeRawUnsafe(`ALTER TABLE "CampaignLinkHit" ENABLE TRIGGER teste_recusa_abertura`);
+    await dono.$executeRawUnsafe(`ALTER TABLE "CampaignLinkHit" ENABLE TRIGGER teste_recusa_abertura`);
 
     const erroOriginal = console.error;
     const logs: string[] = [];
@@ -308,8 +311,9 @@ describe('falha ao gravar a abertura não derruba o link', () => {
       assert.ok(r.body.dados.titulo, 'o treinamento chega ao usuário');
     } finally {
       console.error = erroOriginal;
-      await prisma.$executeRawUnsafe('DROP TRIGGER teste_recusa_abertura ON "CampaignLinkHit"');
-      await prisma.$executeRawUnsafe('DROP FUNCTION teste_recusa_abertura()');
+      await dono.$executeRawUnsafe('DROP TRIGGER teste_recusa_abertura ON "CampaignLinkHit"');
+      await dono.$executeRawUnsafe('DROP FUNCTION teste_recusa_abertura()');
+      await dono.$disconnect();
     }
 
     const ev = await prisma.campaignEvent.findUniqueOrThrow({ where: { id: c.eventoDe(ana.email) } });

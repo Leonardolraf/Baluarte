@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Suíte funcional (Playwright) em MODO REAL, isolada (B15). Sobe tudo, roda e derruba:
 //   1. banco descartável no Postgres local (DATABASE_URL do backend/.env com outro nome de
-//      banco): `prisma migrate reset` + seed + seed:demo;
+//      banco): `prisma migrate reset` com o dono, o papel de aplicação `baluarte_app_e2e` (B38,
+//      senha gerada na hora; seeds e API conectam com ele, como em produção) + seed + seed:demo;
 //   2. OSV/NVD falsos (scripts/e2e/bases-falsas.mjs): nada de consulta às bases reais;
 //   3. API (backend) numa porta própria, com segredo do osquery gerado na hora, VirusTotal
 //      desligado, cruzamento automático desligado e e-mail pelo Mailpit;
@@ -112,8 +113,22 @@ function rodar(nome, args, opcoes) {
   if (r.status !== 0) falhar(`${nome} falhou (código ${r.status})`);
 }
 
+/**
+ * B38: o dono (urlBanco) fica só com as migrations e o script do papel; seeds e API conectam com
+ * o papel de aplicação, sem ALTER e sem UPDATE/DELETE no AuditLog. Nome próprio, distinto do
+ * `baluarte_app` do Compose e do `baluarte_app_teste` da suíte do backend; senha nova a cada rodada.
+ */
+const PAPEL_E2E = 'baluarte_app_e2e';
+const SENHA_PAPEL_E2E = randomBytes(24).toString('hex');
+function urlAplicacao() {
+  const url = new URL(urlBanco);
+  url.username = PAPEL_E2E;
+  url.password = SENHA_PAPEL_E2E;
+  return url.toString();
+}
+
 function envBanco() {
-  return { ...env, DATABASE_URL: urlBanco, DIRECT_URL: urlBanco };
+  return { ...env, DATABASE_URL: urlAplicacao(), DIRECT_URL: urlBanco, PAPEL_APLICACAO: '' };
 }
 
 function prepararBanco() {
@@ -123,6 +138,7 @@ function prepararBanco() {
     cwd: BACKEND,
     env: envBanco(),
   });
+  rodar(`papel de aplicação ${PAPEL_E2E}`, ['--import', 'tsx', 'scripts/papel-aplicacao.ts'], { cwd: BACKEND, env: envBanco() });
   rodar('seed de contrato', ['--import', 'tsx', 'prisma/seed.ts'], { cwd: BACKEND, env: envBanco() });
   pastaSenhasDemo = mkdtempSync(join(tmpdir(), 'baluarte-e2e-senhas-'));
   rodar('seed de demonstração', ['--import', 'tsx', 'prisma/seed-demo.ts'], {
@@ -134,12 +150,18 @@ function prepararBanco() {
 function apagarBanco() {
   if (!bancoCriado || env.E2E_KEEP_DB === '1') return;
   const prisma = join(BACKEND, 'node_modules', 'prisma', 'build', 'index.js');
-  const r = spawnSync(process.execPath, [prisma, 'db', 'execute', '--url', urlAdministrativa(), '--stdin'], {
-    cwd: BACKEND,
-    input: `DROP DATABASE IF EXISTS "${DB_NAME}" WITH (FORCE);`,
-    stdio: ['pipe', 'inherit', 'inherit'],
-  });
-  log(r.status === 0 ? `banco ${DB_NAME} apagado` : `não consegui apagar o banco ${DB_NAME} (apague à mão)`);
+  // Um comando por execução: o `db execute` junta vários numa transação, e o DROP DATABASE não
+  // roda dentro de uma. O papel é do servidor e sai depois do banco (os GRANTs e as policies dele
+  // estavam só nesse banco).
+  const executar = (sql) =>
+    spawnSync(process.execPath, [prisma, 'db', 'execute', '--url', urlAdministrativa(), '--stdin'], {
+      cwd: BACKEND,
+      input: sql,
+      stdio: ['pipe', 'inherit', 'inherit'],
+    }).status === 0;
+  const banco = executar(`DROP DATABASE IF EXISTS "${DB_NAME}" WITH (FORCE);`);
+  log(banco ? `banco ${DB_NAME} apagado` : `não consegui apagar o banco ${DB_NAME} (apague à mão)`);
+  if (banco) log(executar(`DROP ROLE IF EXISTS ${PAPEL_E2E};`) ? `papel ${PAPEL_E2E} apagado` : `não consegui apagar o papel ${PAPEL_E2E} (apague à mão)`);
 }
 
 // ---- Rede e serviços --------------------------------------------------------------------
@@ -273,6 +295,8 @@ async function iniciarApi({ comClamav, segredo }) {
     cwd: BACKEND,
     env: {
       ...envBanco(),
+      // A API não recebe a credencial do dono (B38), como no entrypoint do Docker.
+      DIRECT_URL: urlAplicacao(),
       NODE_ENV: 'development',
       PORT: String(API_PORT),
       JWT_PRIVATE_KEY: segredo.jwt,

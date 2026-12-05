@@ -101,8 +101,11 @@ describe('#6 aberturas do link (CampaignLinkHit)', () => {
     const bloco = MIGRATION_ABERTURAS.match(/DO \$\$[\s\S]*?END \$\$;/);
     assert.ok(bloco, 'a migration precisa do bloco DO de fechamento');
 
+    // Criar papel e conceder e coisa de migration: com a credencial do dono (B38).
+    const { prismaDono } = await import('./helpers.js');
+    const dono = await prismaDono();
     let resultado: Array<{ papel: string; tem: boolean }> = [];
-    await assert.rejects(prisma.$transaction(async (tx) => {
+    await assert.rejects(dono.$transaction(async (tx) => {
       for (const papel of ['anon', 'authenticated']) {
         await tx.$executeRawUnsafe(`DO $$ BEGIN
           IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${papel}') THEN CREATE ROLE ${papel} NOLOGIN; END IF;
@@ -122,6 +125,7 @@ describe('#6 aberturas do link (CampaignLinkHit)', () => {
         FROM pg_roles r WHERE r.rolname IN ('anon', 'authenticated')`;
       throw ROLLBACK;
     }), (e) => e === ROLLBACK);
+    await dono.$disconnect();
 
     assert.equal(resultado.length, 2);
     assert.deepEqual(resultado.filter((l) => l.tem), []);

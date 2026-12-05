@@ -83,9 +83,12 @@ describe('mudança de status grava o histórico (mesma transação)', () => {
 
   it('se o evento não puder ser gravado, o status não muda e nada vai para a auditoria (rollback)', async () => {
     const id = achado.falha;
-    await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION falha_historico_teste() RETURNS trigger AS $$
+    // DDL so com a credencial do dono (B38): a app conecta com o papel de aplicacao.
+    const { prismaDono } = await import('./helpers.js');
+    const dono = await prismaDono();
+    await dono.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION falha_historico_teste() RETURNS trigger AS $$
       BEGIN RAISE EXCEPTION 'falha simulada no historico'; END $$ LANGUAGE plpgsql`);
-    await prisma.$executeRawUnsafe(
+    await dono.$executeRawUnsafe(
       `CREATE TRIGGER falha_historico_teste BEFORE INSERT ON "FindingStatusChange" FOR EACH ROW
        WHEN (NEW."findingId" = '${id}') EXECUTE FUNCTION falha_historico_teste()`,
     );
@@ -93,8 +96,9 @@ describe('mudança de status grava o histórico (mesma transação)', () => {
       const r = await chamar('PATCH', `/vulnerabilidades/${id}`, { token: analista, body: { status: 'Resolvida' } });
       esperaErro(r, 500, 'ERRO_INTERNO');
     } finally {
-      await prisma.$executeRawUnsafe('DROP TRIGGER falha_historico_teste ON "FindingStatusChange"');
-      await prisma.$executeRawUnsafe('DROP FUNCTION falha_historico_teste()');
+      await dono.$executeRawUnsafe('DROP TRIGGER falha_historico_teste ON "FindingStatusChange"');
+      await dono.$executeRawUnsafe('DROP FUNCTION falha_historico_teste()');
+      await dono.$disconnect();
     }
     assert.equal((await prisma.finding.findUniqueOrThrow({ where: { id } })).status, 'Aberta', 'o update foi desfeito');
     assert.equal((await eventosDe(id)).length, 1, 'só o evento de criação');

@@ -18,6 +18,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import {
   ADMIN, ANALISTA, SENHA_CONTA, chamar, criarUsuario, encerrarServidor, esperaErro, iniciarServidor, login, prepararBanco, urlBase,
+  prismaDono,
 } from '../helpers.js';
 import { enviarArquivoEmFluxo, lerInstream } from '../envioEmFluxo.js';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
@@ -55,27 +56,32 @@ before(async () => {
   portaClamd = String((clamd.address() as AddressInfo).port);
   process.env.CLAMAV_HOST = '127.0.0.1';
   process.env.CLAMAV_PORT = portaClamd;
+  // DDL com a credencial do dono (B38). As funcoes dos triggers rodam como quem dispara (o papel
+  // de aplicacao, pela API), entao ele precisa gravar e ler as tabelas de diagnostico.
+  const dono = await prismaDono();
   // Registro de TODO UPDATE em FileScanReserva (por instrucao: conta ate o que nao acha linha),
   // so neste banco de teste descartavel; nao e migration.
-  await prisma.$executeRawUnsafe('CREATE TABLE teste_renovacao (em timestamptz NOT NULL)');
-  await prisma.$executeRawUnsafe(`CREATE FUNCTION teste_registrar_renovacao() RETURNS trigger LANGUAGE plpgsql AS $$
+  await dono.$executeRawUnsafe('CREATE TABLE teste_renovacao (em timestamptz NOT NULL)');
+  await dono.$executeRawUnsafe(`CREATE FUNCTION teste_registrar_renovacao() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN INSERT INTO teste_renovacao VALUES (clock_timestamp()); RETURN NULL; END $$`);
-  await prisma.$executeRawUnsafe(`CREATE TRIGGER teste_renovacao AFTER UPDATE ON "FileScanReserva"
+  await dono.$executeRawUnsafe(`CREATE TRIGGER teste_renovacao AFTER UPDATE ON "FileScanReserva"
     FOR EACH STATEMENT EXECUTE FUNCTION teste_registrar_renovacao()`);
   // Diagnostico das falhas: historia de cada linha (criada, renovada, apagada), com o criadoEm
   // gravado e o relogio do banco. Distingue a vaga devolvida (apagada nova) da podada (apagada
   // vencida) e mostra o intervalo real entre as renovacoes.
-  await prisma.$executeRawUnsafe(`CREATE TABLE teste_linha (acao text NOT NULL, id text NOT NULL, "userId" text NOT NULL,
+  await dono.$executeRawUnsafe(`CREATE TABLE teste_linha (acao text NOT NULL, id text NOT NULL, "userId" text NOT NULL,
     "criadoEm" timestamp(3) NOT NULL, em timestamptz NOT NULL DEFAULT clock_timestamp(), pid int NOT NULL DEFAULT pg_backend_pid(),
     instrucao text NOT NULL DEFAULT left(current_query(), 60))`);
-  await prisma.$executeRawUnsafe(`CREATE FUNCTION teste_registrar_linha() RETURNS trigger LANGUAGE plpgsql AS $$
+  await dono.$executeRawUnsafe(`CREATE FUNCTION teste_registrar_linha() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF TG_OP = 'DELETE' THEN INSERT INTO teste_linha VALUES (TG_OP, OLD."id", OLD."userId", OLD."criadoEm");
       ELSE INSERT INTO teste_linha VALUES (TG_OP, NEW."id", NEW."userId", NEW."criadoEm"); END IF;
       RETURN NULL;
     END $$`);
-  await prisma.$executeRawUnsafe(`CREATE TRIGGER teste_linha AFTER INSERT OR UPDATE OR DELETE ON "FileScanReserva"
+  await dono.$executeRawUnsafe(`CREATE TRIGGER teste_linha AFTER INSERT OR UPDATE OR DELETE ON "FileScanReserva"
     FOR EACH ROW EXECUTE FUNCTION teste_registrar_linha()`);
+  await dono.$executeRawUnsafe(`GRANT SELECT, INSERT ON teste_renovacao, teste_linha TO "${new URL(process.env.DATABASE_URL!).username}"`);
+  await dono.$disconnect();
   await iniciarServidor(app);
   admin = await login(ADMIN.email, ADMIN.senha);
   analista = await login(ANALISTA.email, ANALISTA.senha);

@@ -2,7 +2,9 @@
 // docker-entrypoint.sh de verdade no `sh`, com `npx` e `npm` falsos no PATH (só registram a
 // chamada num arquivo) e um diretório temporário no lugar do /data (DATA_DIR).
 // Confere: seeds desligados por omissão, marcador de cada seed, recusa com SEMEAR_PROIBIDO=1
-// ou NODE_ENV=production e a recusa antiga de DATABASE_URL que não é PostgreSQL.
+// ou NODE_ENV=production e a recusa antiga de DATABASE_URL que não é PostgreSQL; e o papel de
+// aplicação (B38): senha gerada no volume, DATABASE_URL montado da DIRECT_URL, o script do papel
+// depois das migrations e a API subindo sem a credencial do dono no ambiente.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -39,11 +41,14 @@ before(() => {
   stubs = join(raiz, 'bin');
   mkdirSync(stubs);
   // `npx`/`npm` falsos: registram a linha de comando; `npm` falha se FALHAR_NPM=1.
-  // Com REGISTRO_JWT, o `npx` falso registra as variáveis do JWT que a API receberia (W07).
+  // Com REGISTRO_JWT, o `npx` falso registra as variáveis do JWT que a API receberia (W07; só na
+  // subida da API, não no script do papel); com REGISTRO_URLS, as duas URLs do banco que cada
+  // comando recebeu (B38).
   writeFileSync(
     join(stubs, 'npx'),
     '#!/bin/sh\necho "npx $*" >> "$REGISTRO"\n' +
-      'if [ -n "${REGISTRO_JWT:-}" ] && [ "$1" = "tsx" ]; then echo "FILE=${JWT_PRIVATE_KEY_FILE:-} SECRET=${JWT_SECRET:-}" >> "$REGISTRO_JWT"; fi\n',
+      'if [ -n "${REGISTRO_JWT:-}" ] && [ "$1" = "tsx" ] && [ "$2" = "src/server.ts" ]; then echo "FILE=${JWT_PRIVATE_KEY_FILE:-} SECRET=${JWT_SECRET:-}" >> "$REGISTRO_JWT"; fi\n' +
+      'if [ -n "${REGISTRO_URLS:-}" ]; then echo "$* | DATABASE_URL=${DATABASE_URL:-} | DIRECT_URL=${DIRECT_URL:-} | SENHA=${PAPEL_APLICACAO_SENHA:-}" >> "$REGISTRO_URLS"; fi\n',
     { mode: 0o755 },
   );
   // Com REGISTRO_AMBIENTE, o `npm` falso também registra o SENHAS_DEMO_ARQUIVO que recebeu (DT32).
@@ -68,9 +73,12 @@ interface Subida { status: number | null; chamadas: string[]; stderr: string }
 function subir(dataDir: string, extra: Record<string, string> = {}): Subida {
   const registro = join(raiz, `registro-${++contador}.txt`);
   const env: Record<string, string | undefined> = { ...process.env };
-  for (const k of ['SEED_CONTRATO', 'SEED_DEMO', 'SEMEAR_PROIBIDO', 'NODE_ENV', 'JWT_SECRET', 'JWT_PRIVATE_KEY', 'JWT_PRIVATE_KEY_FILE', 'FALHAR_NPM']) delete env[k];
+  for (const k of ['SEED_CONTRATO', 'SEED_DEMO', 'SEMEAR_PROIBIDO', 'NODE_ENV', 'JWT_SECRET', 'JWT_PRIVATE_KEY', 'JWT_PRIVATE_KEY_FILE', 'FALHAR_NPM',
+    'DIRECT_URL', 'PAPEL_APLICACAO', 'PAPEL_APLICACAO_SENHA'])
+    delete env[k];
   Object.assign(env, {
     DATABASE_URL,
+    DIRECT_URL: DATABASE_URL,
     DATA_DIR: barra(dataDir),
     REGISTRO: barra(registro),
     STUBS: barra(stubs),
@@ -83,13 +91,16 @@ function subir(dataDir: string, extra: Record<string, string> = {}): Subida {
   return { status: r.status, chamadas, stderr: r.stderr };
 }
 
+/** Subida sem seed: migrations, o papel de aplicação (B38) e a API. */
+const SUBIDA_NORMAL = ['npx prisma migrate deploy', 'npx tsx scripts/papel-aplicacao.ts', 'npx tsx src/server.ts'];
+
 const seeds = (s: Subida) => s.chamadas.filter((c) => c.startsWith('npm '));
 
 describe('docker-entrypoint.sh: seeds (DT28)', { skip: SH ? false : 'sh não encontrado nesta máquina' }, () => {
   it('sem variáveis, nenhum seed roda: só migrations e a API', () => {
     const s = subir(novoData());
     assert.equal(s.status, 0, s.stderr);
-    assert.deepEqual(s.chamadas, ['npx prisma migrate deploy', 'npx tsx src/server.ts']);
+    assert.deepEqual(s.chamadas, SUBIDA_NORMAL);
   });
 
   it('SEED_CONTRATO=1 roda o seed uma vez; na segunda subida o marcador impede', () => {
@@ -151,7 +162,7 @@ describe('docker-entrypoint.sh: seeds (DT28)', { skip: SH ? false : 'sh não enc
   it('SEMEAR_PROIBIDO=1 sem seed pedido sobe normalmente (caso da VM)', () => {
     const s = subir(novoData(), { SEMEAR_PROIBIDO: '1', SEED_CONTRATO: '0', SEED_DEMO: '0', NODE_ENV: 'production' });
     assert.equal(s.status, 0, s.stderr);
-    assert.deepEqual(s.chamadas, ['npx prisma migrate deploy', 'npx tsx src/server.ts']);
+    assert.deepEqual(s.chamadas, SUBIDA_NORMAL);
   });
 
   it('DATABASE_URL que não é PostgreSQL continua recusado', () => {
@@ -202,5 +213,62 @@ describe('docker-entrypoint.sh: chave do JWT RS256 (W07)', { skip: SH ? false : 
     writeFileSync(join(data, 'jwt.secret'), 'segredo-antigo-do-volume');
     assert.match(subirComJwt(data).jwt, / SECRET=segredo-antigo-do-volume$/);
     assert.match(subirComJwt(data, { JWT_SECRET: 'do-ambiente' }).jwt, / SECRET=do-ambiente$/);
+  });
+});
+
+describe('docker-entrypoint.sh: papel de aplicação (B38)', { skip: SH ? false : 'sh não encontrado nesta máquina' }, () => {
+  const DONO = 'postgresql://baluarte:senha-do-dono@db:5432/baluarte?schema=public';
+  const urls = (arquivo: string) => readFileSync(arquivo, 'utf8').split('\n').filter(Boolean);
+
+  it('PAPEL_APLICACAO sem DATABASE_URL: gera a senha no volume, monta a URL e a API sobe sem o dono', () => {
+    const data = novoData();
+    const registro = join(raiz, `urls-${++contador}.txt`);
+    const s = subir(data, { DATABASE_URL: '', DIRECT_URL: DONO, PAPEL_APLICACAO: 'baluarte_app', REGISTRO_URLS: barra(registro) });
+    assert.equal(s.status, 0, s.stderr);
+    assert.deepEqual(s.chamadas, SUBIDA_NORMAL);
+    const senha = readFileSync(join(data, 'db-app.secret'), 'utf8');
+    assert.match(senha, /^[0-9a-f]{64}$/, 'senha hexadecimal de 32 bytes, sem quebra de linha');
+    const app = `postgresql://baluarte_app:${senha}@db:5432/baluarte?schema=public`;
+    assert.deepEqual(urls(registro), [
+      `prisma migrate deploy | DATABASE_URL=${app} | DIRECT_URL=${DONO} | SENHA=`,
+      `tsx scripts/papel-aplicacao.ts | DATABASE_URL=${app} | DIRECT_URL=${DONO} | SENHA=`,
+      // A API não recebe a credencial do dono.
+      `tsx src/server.ts | DATABASE_URL=${app} | DIRECT_URL=${app} | SENHA=`,
+    ]);
+    assert.doesNotMatch(s.stderr + readFileSync(registro, 'utf8'), /senha-do-dono.*server/);
+
+    // Segunda subida reaproveita a senha do volume.
+    const registro2 = join(raiz, `urls-${++contador}.txt`);
+    subir(data, { DATABASE_URL: '', DIRECT_URL: DONO, PAPEL_APLICACAO: 'baluarte_app', REGISTRO_URLS: barra(registro2) });
+    assert.equal(readFileSync(join(data, 'db-app.secret'), 'utf8'), senha);
+    assert.ok(urls(registro2).every((l) => l.includes(`DATABASE_URL=${app}`)));
+  });
+
+  it('PAPEL_APLICACAO_SENHA do ambiente vale no lugar da gerada e não chega à API', () => {
+    const data = novoData();
+    const registro = join(raiz, `urls-${++contador}.txt`);
+    const s = subir(data, {
+      DATABASE_URL: '', DIRECT_URL: DONO, PAPEL_APLICACAO: 'baluarte_app',
+      PAPEL_APLICACAO_SENHA: 'senha-vinda-do-env-0123', REGISTRO_URLS: barra(registro),
+    });
+    assert.equal(s.status, 0, s.stderr);
+    assert.ok(!existsSync(join(data, 'db-app.secret')));
+    const linhas = urls(registro);
+    assert.match(linhas[0], /DATABASE_URL=postgresql:\/\/baluarte_app:senha-vinda-do-env-0123@db/);
+    assert.match(linhas[2], /^tsx src\/server\.ts .* \| SENHA=$/);
+  });
+
+  it('PAPEL_APLICACAO sem DIRECT_URL do PostgreSQL é recusado antes de tocar no banco', () => {
+    const s = subir(novoData(), { DATABASE_URL: '', DIRECT_URL: '', PAPEL_APLICACAO: 'baluarte_app' });
+    assert.notEqual(s.status, 0);
+    assert.match(s.stderr, /PAPEL_APLICACAO pede a DIRECT_URL/);
+    assert.deepEqual(s.chamadas, []);
+  });
+
+  it('sem DIRECT_URL, credencial única como antes: as migrations usam o DATABASE_URL', () => {
+    const registro = join(raiz, `urls-${++contador}.txt`);
+    const s = subir(novoData(), { DIRECT_URL: '', REGISTRO_URLS: barra(registro) });
+    assert.equal(s.status, 0, s.stderr);
+    assert.ok(urls(registro).every((l) => l.includes(`DATABASE_URL=${DATABASE_URL} | DIRECT_URL=${DATABASE_URL}`)));
   });
 });

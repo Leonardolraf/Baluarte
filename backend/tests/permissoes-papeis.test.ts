@@ -6,11 +6,13 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { prepararBanco } from './helpers.js';
+import { prepararBanco, prismaDono } from './helpers.js';
 
 prepararBanco(import.meta.url);
 
-const { prisma } = await import('../src/config/db.js');
+// Com a credencial do dono (B38): criar papel, conceder e reaplicar a migration e coisa de migration,
+// nao da aplicacao (o papel de aplicacao nao tem CREATEROLE nem e dono para conceder).
+const prisma = await prismaDono();
 
 after(() => prisma.$disconnect());
 
