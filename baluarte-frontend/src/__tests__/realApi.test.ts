@@ -509,6 +509,54 @@ describe('realApi — dashboard, ativos e varreduras', () => {
     expect(report).toMatchObject({ id: 's-9', assetId: 'a-1', status: 'queued', finishedAt: null });
   });
 
+  it('W01: varredura real manda modo REAL; configuração do modo real', async () => {
+    on('POST /scans', ok({ scanId: 's-10', ativoId: 'a-1', statusVarredura: 'EM_FILA', criadoEm: 'x' }));
+    const report = await realApi.startScan('a-1', 'real');
+    expect(body()).toEqual({ ativoId: 'a-1', modo: 'REAL' });
+    expect(report).toMatchObject({
+      id: 's-10',
+      status: 'queued',
+      mode: 'real',
+      scanner: 'OWASP ZAP + Nuclei',
+    });
+
+    on(
+      'GET /scans/configuracao',
+      ok({ modoReal: true, ferramentas: ['zap', 'nuclei'], hostsAutorizados: ['Juice-Shop.baluarte.test'] }),
+    );
+    expect(await realApi.getScanConfig()).toEqual({
+      realMode: true,
+      tools: ['zap', 'nuclei'],
+      authorizedHosts: ['juice-shop.baluarte.test'],
+    });
+  });
+
+  it('W01: varredura real que falhou traz o motivo; a simulada segue sem modo', async () => {
+    on(
+      'GET /scans/s-11',
+      ok({
+        id: 's-11',
+        assetId: 'a-1',
+        status: 'FALHOU',
+        criadoEm: '2026-12-04T12:00:00.000Z',
+        concluidoEm: '2026-12-04T12:01:00.000Z',
+        asset: { nome: 'Juice Shop', host: 'juice-shop.baluarte.test' },
+        _count: { findings: 0 },
+        modo: 'REAL',
+        progresso: 60,
+        etapa: 'Falhou',
+        estimativaConclusao: '2026-12-04T12:01:00.000Z',
+        erro: 'OWASP ZAP indisponível',
+      }),
+    );
+    expect(await realApi.getScan('s-11')).toMatchObject({
+      status: 'failed',
+      mode: 'real',
+      error: 'OWASP ZAP indisponível',
+      stage: 'Falhou',
+    });
+  });
+
   it('consulta uma varredura só, com o progresso (B26)', async () => {
     on(
       'GET /scans/s-9',

@@ -281,7 +281,16 @@ describe('B26: progresso consultável', () => {
     const ativo = await novoAtivo();
     const scanId = await iniciar(ativo.id);
     const gravado = await prisma.scan.findUniqueOrThrow({ where: { id: scanId } });
-    assert.deepEqual(Object.keys(gravado).sort(), ['assetId', 'concluidoEm', 'criadoEm', 'id', 'status']);
+    // W01 acrescentou colunas so do modo real; na simulada elas ficam nulas (o progresso continua
+    // derivado do tempo na leitura, nunca gravado).
+    assert.equal(gravado.modo, 'SIMULADO');
+    assert.deepEqual(
+      { progresso: gravado.progresso, etapa: gravado.etapa, erro: gravado.erro, iniciadoEm: gravado.iniciadoEm, atualizadoEm: gravado.atualizadoEm },
+      { progresso: null, etapa: null, erro: null, iniciadoEm: null, atualizadoEm: null },
+    );
+    const lido = await lerComProgresso(scanId);
+    for (const campo of ['modo', 'erro', 'iniciadoEm', 'atualizadoEm'])
+      assert.ok(!(campo in lido), `a simulada sai sem o campo ${campo} do modo real`);
   });
 
   it('GET /scans/:id devolve só a varredura, no mesmo formato da lista', async () => {

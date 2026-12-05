@@ -44,6 +44,7 @@ import type {
   RemediationStep,
   RiskTrendPoint,
   ScanReport,
+  ScanConfig,
   ScanStatus,
   SecurityPolicy,
   Severity,
@@ -135,7 +136,26 @@ export interface BackendScan {
   /** B26: só nas leituras (GET /scans e /scans/:id); a resposta do POST /scans não traz. */
   progresso?: number;
   etapa?: string;
-  estimativaConclusao?: string;
+  estimativaConclusao?: string | null;
+  /** W01: só nas varreduras reais (a simulada sai sem estes campos). */
+  modo?: string;
+  erro?: string | null;
+}
+
+export interface BackendScanConfig {
+  modoReal: boolean;
+  ferramentas: string[];
+  hostsAutorizados: string[];
+}
+
+export function toScanConfig(raw: BackendScanConfig): ScanConfig {
+  return {
+    realMode: raw.modoReal === true,
+    tools: Array.isArray(raw.ferramentas) ? raw.ferramentas : [],
+    authorizedHosts: Array.isArray(raw.hostsAutorizados)
+      ? raw.hostsAutorizados.map((h) => h.toLowerCase())
+      : [],
+  };
 }
 
 export interface BackendFinding {
@@ -600,7 +620,9 @@ export function toScan(raw: BackendScan): ScanReport {
     assetName: raw.asset?.nome ?? raw.assetId,
     assetHost: raw.asset?.host ?? '',
     status,
-    scanner: 'Baluarte OWASP Engine',
+    scanner: norm(raw.modo) === 'real' ? 'OWASP ZAP + Nuclei' : 'Baluarte OWASP Engine',
+    mode: norm(raw.modo) === 'real' ? 'real' : 'simulated',
+    error: raw.erro ?? null,
     startedAt: raw.criadoEm,
     finishedAt: raw.concluidoEm ?? null,
     durationSec: finished ? Math.max(0, Math.round((finished - started) / 1000)) : null,

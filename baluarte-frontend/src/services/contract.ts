@@ -33,6 +33,8 @@ import type {
   MonitoringNotice,
   NotificationPreferences,
   PhishingReportResult,
+  ScanConfig,
+  ScanMode,
   ScanReport,
   SecurityPolicy,
   StationDetail,
@@ -106,7 +108,10 @@ export interface BaluarteApi {
   listScans(): Promise<ScanReport[]>;
   /** Uma varredura só, com o progresso (B26): a tela acompanha as que estão em curso. */
   getScan(id: string): Promise<ScanReport>;
-  startScan(assetId: string): Promise<ScanReport>;
+  /** `mode: 'real'` (W01) só é aceito pelo servidor com o modo real ligado e o host autorizado. */
+  startScan(assetId: string, mode?: ScanMode): Promise<ScanReport>;
+  /** W01: o modo real está ligado? Para quais hosts? */
+  getScanConfig(): Promise<ScanConfig>;
 
   // Vulnerabilidades
   /** Uma página da lista, filtrada e ordenada no servidor; `summary` cobre o filtro inteiro. */

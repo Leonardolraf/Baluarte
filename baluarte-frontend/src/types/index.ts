@@ -291,6 +291,20 @@ export interface ScanReport {
   stage: string;
   /** Quando a varredura conclui (ou concluiu), em ISO 8601; null se o servidor não informou. */
   estimatedCompletionAt: string | null;
+  /** W01: simulada (padrão) ou real (OWASP ZAP + Nuclei num worker). Ausente = simulada. */
+  mode?: ScanMode;
+  /** W01: por que a varredura real falhou (só com status `failed`). */
+  error?: string | null;
+}
+
+export type ScanMode = 'simulated' | 'real';
+
+/** W01: o que o servidor permite na varredura real (GET /scans/configuracao). */
+export interface ScanConfig {
+  realMode: boolean;
+  tools: string[];
+  /** Hosts de ativo que o servidor autoriza a varrer de verdade (comparação exata, sem caixa). */
+  authorizedHosts: string[];
 }
 
 // ---- Campanhas de phishing --------------------------------------------------

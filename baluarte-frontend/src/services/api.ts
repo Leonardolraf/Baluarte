@@ -45,6 +45,8 @@ import type {
   MonitoringNotice,
   NotificationPreferences,
   PhishingReportResult,
+  ScanConfig,
+  ScanMode,
   ScanReport,
   SecurityPolicy,
   SortState,
@@ -99,6 +101,8 @@ import {
   toReceivedCampaigns,
   toNotificationPreferences,
   toScan,
+  toScanConfig,
+  type BackendScanConfig,
   toSecurityPolicy,
   toStationDetail,
   toStationList,
@@ -554,12 +558,13 @@ export const realApi: BaluarteApi = {
     return toScan(raw);
   },
 
-  async startScan(assetId: string): Promise<ScanReport> {
+  async startScan(assetId: string, mode: ScanMode = 'simulated'): Promise<ScanReport> {
     const raw = await request<{ scanId: string; ativoId: string; statusVarredura: string; criadoEm: string }>(
       {
         method: 'POST',
         url: '/scans',
-        data: { ativoId: assetId },
+        // W01: o campo só vai na real; a simulada segue exatamente o contrato N2 AT1.
+        data: mode === 'real' ? { ativoId: assetId, modo: 'REAL' } : { ativoId: assetId },
       },
     );
     return toScan({
@@ -567,7 +572,12 @@ export const realApi: BaluarteApi = {
       assetId: raw.ativoId,
       status: raw.statusVarredura,
       criadoEm: raw.criadoEm,
+      modo: mode === 'real' ? 'REAL' : undefined,
     });
+  },
+
+  async getScanConfig(): Promise<ScanConfig> {
+    return toScanConfig(await request<BackendScanConfig>({ method: 'GET', url: '/scans/configuracao' }));
   },
 
   // Filtro, ordenação e paginação no servidor (B25): chega uma página, e o `resumo` (total,

@@ -1,0 +1,37 @@
+# Worker da varredura web REAL (W01): o mesmo codigo do backend + o Nuclei, num conteiner
+# separado da API. Sobe so pelo perfil `varredura-real` do docker-compose.yml.
+FROM projectdiscovery/nuclei:v3.11.1 AS nuclei
+
+FROM node:20-alpine
+# Os engines do Prisma precisam da libssl (igual ao Dockerfile da API).
+RUN apk add --no-cache openssl
+WORKDIR /app
+
+COPY package*.json ./
+RUN npm ci
+COPY . .
+RUN npx prisma generate
+
+# Modelos do Nuclei FIXOS na imagem, com o SHA-256 conferido: o worker roda numa rede sem saida
+# e nunca atualiza nada sozinho. Trocar a versao = baixar o .tar.gz da tag, conferir o hash e
+# rodar o teste de aceitacao (README, "Varredura real").
+ARG NUCLEI_TEMPLATES_VERSAO=10.5.2
+ARG NUCLEI_TEMPLATES_SHA256=016b7abbf931d4d1a851a5a568e44510dc61691dc8a5202e3b24e701515ec574
+RUN wget -qO /tmp/modelos.tgz "https://github.com/projectdiscovery/nuclei-templates/archive/refs/tags/v${NUCLEI_TEMPLATES_VERSAO}.tar.gz" \
+ && echo "${NUCLEI_TEMPLATES_SHA256}  /tmp/modelos.tgz" | sha256sum -c - \
+ && mkdir -p /opt/nuclei-templates \
+ && tar -xzf /tmp/modelos.tgz -C /opt/nuclei-templates --strip-components=1 \
+ && rm /tmp/modelos.tgz
+
+# Binario estatico do Nuclei, da imagem oficial de versao fixa.
+COPY --from=nuclei /usr/local/bin/nuclei /usr/local/bin/nuclei
+
+# So os modelos HTTP: a varredura e de aplicacao web (sem DNS, rede ou SSL de terceiros).
+ENV NUCLEI_BIN=/usr/local/bin/nuclei \
+    NUCLEI_TEMPLATES=/opt/nuclei-templates/http \
+    HOME=/tmp \
+    NODE_ENV=production
+
+RUN chown -R node:node /app
+USER node
+CMD ["npx", "tsx", "src/worker.ts"]

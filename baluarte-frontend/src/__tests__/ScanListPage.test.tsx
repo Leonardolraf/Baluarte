@@ -179,3 +179,69 @@ describe('ScanListPage (B21 + B26)', () => {
     expect(await screen.findByTestId('form-error')).toHaveTextContent('Selecione o ativo');
   });
 });
+
+describe('ScanListPage — varredura real (W01)', () => {
+  it('sem modo real no servidor, nem oferece a opção (mock = desligado)', async () => {
+    renderAsAnalyst();
+    await screen.findByText('Histórico');
+    await screen.findByRole('option', { name: /srv-web-01/ });
+    expect(screen.queryByLabelText(/Varredura real/)).not.toBeInTheDocument();
+    expect(screen.getByText(/A execução é simulada no servidor/)).toBeInTheDocument();
+  });
+
+  it('oferece a real só para host autorizado e pede ao servidor com o modo', async () => {
+    vi.spyOn(mockApi, 'getScanConfig').mockResolvedValue({
+      realMode: true,
+      tools: ['zap', 'nuclei'],
+      authorizedHosts: ['srv-web-01.empresa.com'],
+    });
+    const startScan = vi.spyOn(mockApi, 'startScan');
+    const user = userEvent.setup();
+    renderAsAnalyst();
+    const select = await screen.findByLabelText('Ativo');
+    await screen.findByRole('option', { name: /vpn/ });
+
+    // Host fora da lista: a opção existe, mas desabilitada, e explica por quê.
+    await user.selectOptions(select, screen.getByRole('option', { name: /vpn/ }));
+    const real = await screen.findByLabelText(/Varredura real/);
+    expect(real).toBeDisabled();
+    expect(screen.getByText(/não está entre os alvos autorizados/)).toBeInTheDocument();
+
+    await user.selectOptions(select, screen.getByRole('option', { name: /srv-web-01/ }));
+    expect(real).toBeEnabled();
+    await user.click(real);
+    await user.click(screen.getByRole('button', { name: /Iniciar varredura/ }));
+    // O servidor simulado mantém o modo real desligado: o pedido vai com 'real' e a recusa aparece.
+    expect(startScan).toHaveBeenCalledWith(expect.any(String), 'real');
+    expect(await screen.findByTestId('form-error')).toHaveTextContent('Varredura real desligada');
+  });
+
+  it('varredura real que falhou mostra o motivo, nunca "concluída"', async () => {
+    const falhou = {
+      id: 'scan-real-1',
+      assetId: 'asset-001',
+      assetName: 'juice-shop',
+      assetHost: 'juice-shop.baluarte.test',
+      status: 'failed' as const,
+      scanner: 'OWASP ZAP + Nuclei',
+      startedAt: new Date().toISOString(),
+      finishedAt: new Date().toISOString(),
+      durationSec: 30,
+      findingsCount: 0,
+      findingsBySeverity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 },
+      progress: 60,
+      stage: 'Falhou',
+      estimatedCompletionAt: null,
+      mode: 'real' as const,
+      error:
+        'Nuclei terminou em 22% dos testes (alvo instável ou fora do ar): varredura incompleta, nada foi registrado',
+    };
+    vi.spyOn(mockApi, 'listScans').mockResolvedValue([falhou]);
+    renderAsAnalyst();
+    await screen.findByText('juice-shop');
+    const row = rowOf('juice-shop');
+    expect(await within(row).findByText('Falhou')).toBeInTheDocument();
+    expect(within(row).getByText('Real · OWASP ZAP + Nuclei')).toBeInTheDocument();
+    expect(within(row).getByTestId('scan-error')).toHaveTextContent('22% dos testes');
+  });
+});
