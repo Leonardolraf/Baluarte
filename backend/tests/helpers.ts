@@ -67,6 +67,10 @@ export function configurarBancoDeTeste(testFileUrl: string): string {
   process.env.NODE_ENV = 'test';
   // Com NODE_ENV=test os e-mails vao para a caixa em memoria (src/config/email.ts), nunca para SMTP.
   delete process.env.SMTP_HOST;
+  // Nenhum teste fala com o SendGrid de verdade (W08): o teste do transporte aponta
+  // SENDGRID_API_URL para um servidor local com uma chave falsa.
+  delete process.env.SENDGRID_API_KEY;
+  delete process.env.SENDGRID_API_URL;
   // Nenhum teste consulta o VirusTotal de verdade: quem testa a segunda opiniao (B20) aponta
   // VIRUSTOTAL_API_URL para um servidor local e define uma chave falsa.
   delete process.env.VIRUSTOTAL_API_KEY;

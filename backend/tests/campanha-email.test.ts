@@ -22,7 +22,7 @@ prepararBanco(import.meta.url);
 
 const { app } = await import('../src/app.js');
 const { prisma } = await import('../src/config/db.js');
-const { caixaDeSaida } = await import('../src/config/email.js');
+const { caixaDeSaida, foiTransacional } = await import('../src/config/email.js');
 const { hashToken } = await import('../src/utils/tokens.js');
 
 const FRONTEND = 'http://localhost:5173';
@@ -295,5 +295,16 @@ describe('link e reporte pelo token do e-mail', () => {
     assert.equal(r.status, 404);
     const evento = await prisma.campaignEvent.findFirstOrThrow({ where: { tokenHash: hashToken(token) } });
     assert.equal(evento.reportouEm, null);
+  });
+});
+
+describe('W08: finalidade do e-mail (o SendGrid só leva transacional)', () => {
+  it('convite sai marcado como transacional; o e-mail da campanha, nunca', async () => {
+    const convite = caixaDeSaida.find((e) => e.para === ana.email && /definir-senha\?token=/.test(e.texto));
+    assert.ok(convite, 'esperava o convite da ana na caixa de saída');
+    assert.equal(foiTransacional(convite), true);
+    const { emails } = await criarCampanha('urgencia', [ana.email, bruno.email]);
+    assert.equal(emails.length, 2);
+    for (const e of emails) assert.equal(foiTransacional(e), false, `e-mail de campanha marcado como transacional: ${e.para}`);
   });
 });

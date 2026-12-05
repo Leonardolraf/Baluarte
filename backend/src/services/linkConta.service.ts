@@ -81,7 +81,7 @@ export async function emitirLinkConta(usuario: Destinatario, tipo: TipoLink): Pr
   });
   const rota = tipo === 'CONVITE' ? 'definir-senha' : 'reset-password';
   const { assunto, texto } = mensagem(tipo, usuario.nome, `${urlFrontend()}/${rota}?token=${token}`);
-  return enviarEmail({ para: usuario.email, assunto, texto });
+  return enviarEmail({ para: usuario.email, assunto, texto }, { transacional: true });
 }
 
 /** Token de link valido (existe, nao usado, nao expirado, conta nao inativa), com o dono. */
@@ -113,7 +113,7 @@ export function mensagemSenhaAlterada(nome: string, quando: Date) {
 export async function avisarSenhaAlterada(usuario: Destinatario, quando: Date = new Date()): Promise<boolean> {
   try {
     const { assunto, texto } = mensagemSenhaAlterada(usuario.nome, quando);
-    return await enviarEmail({ para: usuario.email, assunto, texto });
+    return await enviarEmail({ para: usuario.email, assunto, texto }, { transacional: true });
   } catch (e) {
     console.error('[e-mail] falha ao avisar a troca de senha', e instanceof Error ? e.message : e);
     return false;

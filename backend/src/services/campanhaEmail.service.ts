@@ -65,7 +65,9 @@ export async function enviarEmailsCampanha(
   // Em sequencia: o volume de uma campanha interna e pequeno e o SMTP de dev (Mailpit)
   // nao precisa de pool; um destinatario que falha nao impede os outros.
   for (const d of destinatarios) {
-    if (await enviarEmail(mensagemCampanha(campanha.template, d))) enviados.push(d.userId);
+    // Nunca transacional: a politica do SendGrid proibe phishing simulado (W08), entao este
+    // e-mail sai pelo Brevo/SMTP mesmo com SENDGRID_API_KEY definida.
+    if (await enviarEmail(mensagemCampanha(campanha.template, d), { transacional: false })) enviados.push(d.userId);
   }
   if (enviados.length > 0) {
     await marcarEnviados(campanha.id, enviados);
