@@ -1,4 +1,4 @@
-import { statusEfetivo, type EventoFunil } from '../models/campanha.model.js';
+import { dadosDoAgendamento, statusEfetivo, type EventoFunil } from '../models/campanha.model.js';
 import { PESO_RISCO_HUMANO } from '../models/dominio.model.js';
 
 // Metricas de campanha usadas pelo relatorio, pela lista e pelo dashboard.
@@ -35,6 +35,7 @@ export function treinadosDe(eventos: { clicadoEm: Date | null; treinou: boolean 
 
 export function mapCampaign(c: {
   id: string; nome: string; template: string; status: string; criadoEm: Date;
+  agendadaPara?: Date | null; disparadaEm?: Date | null; canceladaEm?: Date | null; motivoCancelamento?: string | null;
   eventos: (EventoFunil & { treinou: boolean })[];
 }) {
   const enviados = c.eventos.filter((e) => e.enviadoEm).length;
@@ -44,7 +45,7 @@ export function mapCampaign(c: {
     nome: c.nome,
     template: c.template,
     // Derivado dos envios (DT34): o status gravado fica AGENDADA ate alguem encerrar.
-    status: statusEfetivo(c.status, c.eventos),
+    status: statusEfetivo(c.status, c.eventos, c.canceladaEm ?? null),
     destinatarios: c.eventos.length,
     // Quantos e-mails sairam de fato (enviadoEm gravado): a tela nao deve deduzir do status.
     enviados,
@@ -54,6 +55,8 @@ export function mapCampaign(c: {
     // dos eventos ja carregados. Sem eles a tela mostrava abertura desconhecida e "0%" treinados.
     funil: funilDe(c.eventos),
     treinados: treinadosDe(c.eventos),
+    // W05 (aditivo): agendamento, disparo e cancelamento (nulos na campanha imediata).
+    ...dadosDoAgendamento(c),
   };
 }
 

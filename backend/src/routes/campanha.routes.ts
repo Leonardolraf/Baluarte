@@ -11,5 +11,8 @@ export function rotasCampanhas(r: Router) {
   // Antes de /campanhas/:id, senao "destinatarios" viraria um id.
   r.get('/campanhas/destinatarios', exigeToken, exigePerfil(...OPERADORES), wrap(campanhaController.destinatarios));
   r.get('/campanhas/:id', exigeToken, exigePerfil(...OPERADORES), wrap(campanhaController.relatorio));
+  // W05: editar ou cancelar a campanha agendada antes do disparo.
+  r.patch('/campanhas/:id', exigeToken, exigePerfil(...OPERADORES), wrap(campanhaController.editar));
+  r.post('/campanhas/:id/cancelamento', exigeToken, exigePerfil(...OPERADORES), wrap(campanhaController.cancelar));
   r.delete('/campanhas/:id', exigeToken, exigePerfil(...OPERADORES), wrap(campanhaController.excluir));
 }

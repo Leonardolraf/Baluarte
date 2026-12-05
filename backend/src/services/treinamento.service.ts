@@ -51,7 +51,10 @@ type Leitor = { id: string; perfil: string };
 
 async function eventoVisivel(leitor: Leitor, id: string) {
   const evento = await repo.eventoPorId(id);
-  if (!evento) falhar(404, 'Treinamento não encontrado', 'TREINAMENTO_NAO_ENCONTRADO');
+  // W05: campanha agendada que ainda nao saiu (ou foi cancelada sem sair) nao tem treinamento:
+  // o destinatario nao pode ver nome e tema da simulacao antes do e-mail.
+  if (!evento || (evento.campaign.agendadaPara && !evento.enviadoEm))
+    falhar(404, 'Treinamento não encontrado', 'TREINAMENTO_NAO_ENCONTRADO');
   if (!podeVerTreinamento(leitor, evento))
     falhar(403, 'Este treinamento pertence a outro colaborador', 'TREINAMENTO_DE_OUTRO_USUARIO');
   return evento;

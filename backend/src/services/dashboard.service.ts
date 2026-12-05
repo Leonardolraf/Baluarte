@@ -4,6 +4,7 @@ import { contar as contarAtivos } from '../repositories/ativo.repository.js';
 import { listarComEventos } from '../repositories/campanha.repository.js';
 import { contarArquivosMaliciosos } from './analiseArquivo.service.js';
 import { statusEfetivo } from '../models/campanha.model.js';
+import { dispararNaLeitura } from './disparoCampanha.service.js';
 import { colaboradoresTreinados, funilDe, mapCampaign, riscoHumano, totais } from './campanhaMetricas.service.js';
 import { evolucaoRisco } from './evolucaoRisco.service.js';
 import { indiceRiscoTecnico } from './indiceRisco.service.js';
@@ -54,6 +55,8 @@ function textoAlerta(f: { categoriaOwasp: string; cve: string | null; programa?:
  */
 export async function painel(perfil: string) {
   const operador = OPERADORES.includes(perfil);
+  // W05: a leitura do dashboard tambem dispara as campanhas agendadas vencidas (fallback do worker).
+  await dispararNaLeitura();
   const campanhas = await listarComEventos();
   const { enviados, clicados } = totais(campanhas);
   const resiliencia = enviados ? Math.round((1 - clicados / enviados) * 100) : null;
@@ -96,7 +99,7 @@ export async function painel(perfil: string) {
 
   const ativos = await contarAtivos();
   // Status derivado dos envios (DT34); sem campanha ativa, a primeira da lista.
-  const ativa = campanhas.find((c) => statusEfetivo(c.status, c.eventos) === 'ATIVA') || campanhas[0];
+  const ativa = campanhas.find((c) => statusEfetivo(c.status, c.eventos, c.canceladaEm) === 'ATIVA') || campanhas[0];
 
   return {
     kpis: {
