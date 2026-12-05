@@ -73,6 +73,7 @@ import type {
   VulnerabilityHistoryEntry,
   VulnerabilityListResponse,
   VulnerabilityStatus,
+  OriginCount,
 } from '@/types';
 import { isOwnRule } from '@/lib/files';
 import { roleFromLabel } from '@/lib/roles';
@@ -185,6 +186,8 @@ export interface BackendFinding {
   };
   /** Só no detalhe: detecção + mudanças de status do histórico do achado (B25b: tabela própria no servidor). */
   historico?: BackendFindingHistory;
+  /** DT37: estação removida de onde o achado veio (null nos demais; ausente em API anterior). */
+  estacaoRemovida?: { nome: string; host: string | null; removidaEm: string | null } | null;
 }
 
 export interface BackendFindingHistory {
@@ -213,6 +216,23 @@ export interface BackendVulnerabilitySummary {
   tamanho?: number;
   porSeveridade?: Record<string, number>;
   porStatus?: Record<string, number>;
+  /** DT37: o filtro por origem (ausente em API anterior). */
+  porOrigem?: BackendOriginCount;
+}
+
+/** DT37: contagem por origem (scanner, estação inscrita, estação removida). */
+export interface BackendOriginCount {
+  scanner: number;
+  estacao: number;
+  estacaoRemovida: number;
+}
+
+/** Contagem por origem do servidor, ou null se ele não mandou (nunca zeros inventados). */
+export function toOriginCount(raw: BackendOriginCount | null | undefined): OriginCount | null {
+  if (!raw) return null;
+  const { scanner, estacao, estacaoRemovida } = raw;
+  if (![scanner, estacao, estacaoRemovida].every((n) => typeof n === 'number')) return null;
+  return { scanner, station: estacao, removedStation: estacaoRemovida };
 }
 
 export interface BackendAssetRisk {
@@ -335,6 +355,8 @@ export interface BackendDashboard {
     colaboradoresTreinados?: number | null;
   };
   distribuicaoSeveridade: Record<string, number> | null;
+  /** DT37: abertas por origem; null para o Colaborador, ausente em API anterior. */
+  vulnerabilidadesPorOrigem?: BackendOriginCount | null;
   /** Últimos 30 dias, do mais antigo a hoje (B25b); null para o Colaborador. */
   evolucaoRisco?: BackendRiskTrendPoint[] | null;
   vulnerabilidadesRecentes: BackendFinding[];
@@ -710,6 +732,13 @@ export function toVulnerability(raw: BackendFinding): Vulnerability {
     // Última mudança registrada (ou a detecção): o servidor não guarda "atualizado em".
     updatedAt: history[history.length - 1]!.at,
     history,
+    removedStation: raw.estacaoRemovida
+      ? {
+          name: raw.estacaoRemovida.nome,
+          host: raw.estacaoRemovida.host ?? null,
+          removedAt: raw.estacaoRemovida.removidaEm ?? null,
+        }
+      : null,
     ...(raw.historico ? { historyComplete: raw.historico.completo } : {}),
     ...(raw.origem
       ? {
@@ -747,6 +776,7 @@ export function toVulnerabilityList(
       bySeverity: severityMapFrom(resumo?.porSeveridade),
       byStatus,
       assets: typeof resumo?.ativos === 'number' ? resumo.ativos : new Set(items.map((v) => v.assetId)).size,
+      byOrigin: toOriginCount(resumo?.porOrigem),
     },
     page: typeof resumo?.pagina === 'number' ? resumo.pagina : fallback.page,
     pageSize: typeof resumo?.tamanho === 'number' ? resumo.tamanho : fallback.pageSize,
@@ -1052,6 +1082,7 @@ export function toDashboard(raw: BackendDashboard, scans: ScanReport[] = []): Da
         : null,
     },
     severityDistribution,
+    openByOrigin: technical ? toOriginCount(raw.vulnerabilidadesPorOrigem) : null,
     recentFindings: raw.vulnerabilidadesRecentes.map(toVulnerability),
     topRiskAssets: (raw.ativosMaiorRisco ?? []).map(toAssetRisk),
     recentCampaigns: campaigns.slice(0, 4),
@@ -1653,13 +1684,13 @@ export interface BackendStation {
   verificadaEm?: string | null;
   /** W02: arquivos maliciosos presentes na última coleta (ausente na API sem o W02). */
   ameacasAtivas?: number;
+  /** B14 no detalhe; DT37 também na lista: achados da estação, todos e os em aberto. */
+  totalAchados?: number;
+  achadosAbertos?: number;
 }
 
 export interface BackendStationDetail extends BackendStation {
   janelaOfflineS: number;
-  /** B14: achados da estação, todos e os em aberto. */
-  totalAchados?: number;
-  achadosAbertos?: number;
   programas: Array<{ nome: string; versao: string; fornecedor: string | null; fonte: string }>;
   portas: Array<{ porta: number; protocolo: string; endereco: string; processo: string | null }>;
   /** W02: detecções de malware nas pastas de risco (ausente na API sem o W02). */
@@ -1810,6 +1841,19 @@ export interface BackendStationSummary {
   online?: number;
   offline?: number;
   janelaOfflineS?: number;
+  /** DT37: achados das estações inscritas e das removidas. */
+  achados?: {
+    estacoes: { total: number; abertos: number };
+    estacoesRemovidas: { total: number; abertos: number };
+  };
+  /** DT37: estações removidas que deixaram achados. */
+  estacoesRemovidas?: Array<{
+    nome: string | null;
+    host: string | null;
+    removidaEm: string | null;
+    total: number;
+    abertos: number;
+  }>;
 }
 
 const SOFTWARE_SOURCES: readonly SoftwareSource[] = ['programs', 'deb_packages', 'rpm_packages', 'apps'];
@@ -1832,6 +1876,9 @@ export function toStation(raw: BackendStation): Station {
     portCount: Number(raw.totalPortas) || 0,
     verifiedAt: raw.verificadaEm ?? null,
     activeThreats: countOrNull(raw.ameacasAtivas),
+    // DT37: ausente (API anterior) fica null, nunca 0: "sem achado" seria uma afirmação.
+    findingsTotal: typeof raw.totalAchados === 'number' ? raw.totalAchados : null,
+    findingsOpen: typeof raw.achadosAbertos === 'number' ? raw.achadosAbertos : null,
   };
 }
 
@@ -1933,7 +1980,25 @@ export function toStationList(
       online: resumo.online ?? online,
       offline: resumo.offline ?? items.length - online,
       offlineAfterSec: resumo.janelaOfflineS ?? 0,
+      findings: resumo.achados
+        ? {
+            stations: { total: resumo.achados.estacoes.total, open: resumo.achados.estacoes.abertos },
+            removedStations: {
+              total: resumo.achados.estacoesRemovidas.total,
+              open: resumo.achados.estacoesRemovidas.abertos,
+            },
+          }
+        : null,
     },
+    removedStations: resumo.estacoesRemovidas
+      ? resumo.estacoesRemovidas.map((r) => ({
+          name: r.nome ?? null,
+          host: r.host ?? null,
+          removedAt: r.removidaEm ?? null,
+          total: r.total,
+          open: r.abertos,
+        }))
+      : null,
   };
 }
 

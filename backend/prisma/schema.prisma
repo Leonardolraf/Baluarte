@@ -258,10 +258,18 @@ model Finding {
   // da estacao; workstationId + cve + programa nao se repetem (o mesmo CVE no mesmo
   // programa da mesma estacao vira um achado so, em qualquer verificacao).
   workstationId       String?
+  // SetNull e so a rede: o trigger estacao_antes_de_remover (DT37) ja solta o vinculo e carimba a estacao.
   workstation         Workstation? @relation(fields: [workstationId], references: [id], onDelete: SetNull)
   programa            String?  // nome do programa (Windows: o da tabela de CPE) ou pacote-fonte (Linux)
   programaVersao      String?  // versao instalada quando o achado nasceu
   baseVulnerabilidade String?  // CHECK: OSV | NVD
+  // DT37: estacao de onde o achado veio, gravada pelo trigger estacao_antes_de_remover quando a
+  // estacao e apagada (so por SQL; o trigger recusa se houver achado em aberto). Nome e host do
+  // ativo dela; o instante e NULL nos orfaos anteriores ao DT37 (backfill sem data conhecida).
+  // CHECK: so com workstationId NULL; host e instante so com o nome.
+  estacaoRemovidaNome String?
+  estacaoRemovidaHost String?
+  estacaoRemovidaEm   DateTime?
   historicoStatus     FindingStatusChange[]
 
   @@unique([workstationId, cve, programa])

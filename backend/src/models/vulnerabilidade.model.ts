@@ -14,6 +14,8 @@ export type FindingComScan = {
   cwe: string | null; cve: string | null; cvssVetor: string | null; remediacao: unknown; status: string; criadoEm: Date;
   /** Achado de estacao (B14): programa com CVE conhecido; nulos nos achados do scanner. */
   programa?: string | null; programaVersao?: string | null; baseVulnerabilidade?: string | null;
+  /** DT37: estacao de onde veio o achado, quando ela foi removida (nulos nos demais). */
+  estacaoRemovidaNome?: string | null; estacaoRemovidaHost?: string | null; estacaoRemovidaEm?: Date | null;
   scan: { asset: { host: string; nome: string } };
 };
 
@@ -25,13 +27,32 @@ export type FindingComOrigem = FindingComScan & {
 /**
  * Filtros da lista e do relatorio, ja validados e no rotulo oficial (`alto` -> `Alto`):
  * severidade e status sao comparados por igualdade; `q` busca no host, na categoria, no CVE ou no programa (B14);
- * `ativoId` restringe aos achados das varreduras de um ativo (Melhorias #16).
+ * `ativoId` restringe aos achados das varreduras de um ativo (Melhorias #16); `origem` (DT37), a uma
+ * das tres origens de ORIGENS_ACHADO.
  */
 export interface FiltrosVulnerabilidade {
   severidade?: string;
   status?: string;
   q?: string;
   ativoId?: string;
+  origem?: OrigemAchado;
+}
+
+/**
+ * Origem do achado (DT37). Toda achado tem exatamente uma, e as tres somam o total:
+ * - `scanner`: varredura de ativo (sem base de vulnerabilidade);
+ * - `estacao`: programa com CVE numa estacao inscrita (B14);
+ * - `estacao-removida`: achado de estacao cuja estacao foi apagada (workstationId NULL). Antes do
+ *   DT37 esses achados so apareciam nas contagens globais, sem visao onde fossem abertos.
+ */
+export const ORIGENS_ACHADO = ['scanner', 'estacao', 'estacao-removida'] as const;
+export type OrigemAchado = (typeof ORIGENS_ACHADO)[number];
+
+/** Contagem por origem, como sai no resumo da lista e no dashboard (soma = total do filtro). */
+export interface ContagemOrigem {
+  scanner: number;
+  estacao: number;
+  estacaoRemovida: number;
 }
 
 /** Ativo do filtro `ativoId`, como sai no cabecalho do relatorio e no detalhe da auditoria. */
@@ -141,6 +162,7 @@ export const FILTROS_RELATORIO = [
   regra('status', seVeio(umDeSemCaixa(STATUS_FINDING)), `Status inválido: use ${STATUS_FINDING.join(', ')}`, 'STATUS_INVALIDO'),
   regra('q', seVeio(z.string().max(BUSCA_MAXIMA)), `Busca inválida: use um texto de até ${BUSCA_MAXIMA} caracteres`, 'BUSCA_INVALIDA'),
   regra('ativoId', seVeio(idRecurso), 'Identificador de ativo inválido', 'ATIVO_ID_INVALIDO'),
+  regra('origem', seVeio(umDe(ORIGENS_ACHADO)), `Origem inválida: use ${ORIGENS_ACHADO.join(', ')}`, 'ORIGEM_INVALIDA'),
 ];
 
 /**

@@ -56,6 +56,11 @@ export function mapFinding(f: FindingComScan) {
     programa: f.programa ?? null,
     programaVersao: f.programaVersao ?? null,
     baseVulnerabilidade: f.baseVulnerabilidade ?? null,
+    // DT37: achado de estacao removida (workstationId NULL) leva a estacao de onde veio: nome e
+    // host gravados na exclusao e o instante dela (null nos orfaos anteriores ao DT37).
+    estacaoRemovida: f.estacaoRemovidaNome
+      ? { nome: f.estacaoRemovidaNome, host: f.estacaoRemovidaHost ?? null, removidaEm: f.estacaoRemovidaEm ?? null }
+      : null,
     detectadoEm: f.criadoEm,
   };
 }
@@ -108,6 +113,8 @@ export async function listar(c: ConsultaVulnerabilidades) {
       tamanho: c.tamanho,
       porSeveridade: contagemCompleta(SEVERIDADES, r.porSeveridade),
       porStatus: contagemCompleta(STATUS_FINDING, r.porStatus),
+      // DT37: o filtro por origem; as tres somam `total` (nenhum achado fica fora de todas).
+      porOrigem: r.porOrigem,
     },
   };
 }

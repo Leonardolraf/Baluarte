@@ -51,6 +51,53 @@ export async function contarAchados(workstationId: string): Promise<{ total: num
   return { total, abertos };
 }
 
+/**
+ * DT37: achados por estacao inscrita (total e abertos), numa consulta por contagem. Estacao sem
+ * achado nao aparece no mapa (o service completa com zero).
+ */
+export async function achadosPorEstacao(): Promise<Map<string, { total: number; abertos: number }>> {
+  const [todos, abertos] = await Promise.all([
+    prisma.finding.groupBy({ by: ['workstationId'], where: { workstationId: { not: null } }, _count: { _all: true } }),
+    prisma.finding.groupBy({
+      by: ['workstationId'],
+      where: { workstationId: { not: null }, status: { notIn: STATUS_FINDING_ENCERRADO } },
+      _count: { _all: true },
+    }),
+  ]);
+  const mapa = new Map<string, { total: number; abertos: number }>();
+  for (const g of todos) mapa.set(g.workstationId!, { total: g._count._all, abertos: 0 });
+  for (const g of abertos) mapa.get(g.workstationId!)!.abertos = g._count._all;
+  return mapa;
+}
+
+/**
+ * DT37: achados de estacao removida (de estacao, B14, com workstationId NULL), agrupados pela
+ * estacao gravada na exclusao (nome e host). Total, abertos e o instante da remocao (o mais recente
+ * do grupo; null nos orfaos anteriores ao DT37, cuja data ninguem registrou).
+ */
+export async function achadosDeEstacoesRemovidas() {
+  const ORFAO: Prisma.FindingWhereInput = { workstationId: null, baseVulnerabilidade: { not: null } };
+  const por = ['estacaoRemovidaNome', 'estacaoRemovidaHost'] as const;
+  const [todos, abertos] = await Promise.all([
+    prisma.finding.groupBy({ by: [...por], where: ORFAO, _count: { _all: true }, _max: { estacaoRemovidaEm: true } }),
+    prisma.finding.groupBy({
+      by: [...por],
+      where: { ...ORFAO, status: { notIn: STATUS_FINDING_ENCERRADO } },
+      _count: { _all: true },
+    }),
+  ]);
+  const chave = (g: { estacaoRemovidaNome: string | null; estacaoRemovidaHost: string | null }) =>
+    `${g.estacaoRemovidaNome ?? ''}\u0001${g.estacaoRemovidaHost ?? ''}`;
+  const abertosPor = new Map(abertos.map((g) => [chave(g), g._count._all]));
+  return todos.map((g) => ({
+    nome: g.estacaoRemovidaNome,
+    host: g.estacaoRemovidaHost,
+    removidaEm: g._max.estacaoRemovidaEm,
+    total: g._count._all,
+    abertos: abertosPor.get(chave(g)) ?? 0,
+  }));
+}
+
 // ---- Cruzamento com as bases de vulnerabilidades (B14) ------------------------------
 
 /** Estacao (pelo id dela ou do ativo dela) com o ativo e o inventario de programas. */

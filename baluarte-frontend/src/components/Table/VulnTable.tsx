@@ -16,6 +16,7 @@ import { usePagination } from '@/hooks/usePagination';
 import { SEVERITY_LABEL, SEVERITY_RANK, VULN_STATUS_CLASS, VULN_STATUS_LABEL } from '@/lib/severity';
 import { formatCvss, formatDateTime, formatRelative } from '@/lib/format';
 import { cn } from '@/lib/cn';
+import { ORIGIN_OPTIONS } from '@/lib/vulnOrigin';
 import { SeverityBadge } from '@/components/Badge/SeverityBadge';
 import { Skeleton } from '@/components/LoadingSpinner';
 import { Button } from '@/components/ui/Button';
@@ -86,6 +87,7 @@ const EMPTY_FILTERS: VulnerabilityFilters = {
   status: 'all',
   query: '',
   assetId: undefined,
+  origin: 'all',
 };
 
 function toTime(value: string): number | null {
@@ -106,7 +108,8 @@ function hasActiveFilters(filters: VulnerabilityFilters): boolean {
     (filters.severity ?? 'all') !== 'all' ||
     (filters.status ?? 'all') !== 'all' ||
     (filters.query ?? '').trim() !== '' ||
-    Boolean(filters.assetId)
+    Boolean(filters.assetId) ||
+    (filters.origin ?? 'all') !== 'all'
   );
 }
 
@@ -121,6 +124,7 @@ function FilterBar({ filters, onFiltersChange }: FilterBarProps) {
   const severityId = `${baseId}-severity`;
   const statusId = `${baseId}-status`;
   const assetId = `${baseId}-asset`;
+  const originId = `${baseId}-origin`;
   const active = hasActiveFilters(filters);
 
   // Melhoria 16: a lista de ativos vem da API (a mesma de /assets). Se a consulta falhar,
@@ -132,8 +136,8 @@ function FilterBar({ filters, onFiltersChange }: FilterBarProps) {
   return (
     // Ritmo (DESIGN.md): inset de 20 px como o cabeçalho do cartão e a primeira célula; campos a 20 px.
     <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_11rem_11rem_11rem_auto] lg:items-end">
-        <FormField label="Buscar" htmlFor={queryId} className="sm:col-span-2 lg:col-span-1">
+      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto] lg:items-end 2xl:grid-cols-[minmax(0,1fr)_11rem_11rem_11rem_11rem_auto]">
+        <FormField label="Buscar" htmlFor={queryId} className="sm:col-span-2 lg:col-span-5 2xl:col-span-1">
           <div className="relative">
             <SearchIcon
               size={16}
@@ -214,6 +218,28 @@ function FilterBar({ filters, onFiltersChange }: FilterBarProps) {
           </Select>
         </FormField>
 
+        {/* DT37: achados de estação removida não aparecem em nenhum ativo de estação inscrita; aqui eles se abrem. */}
+        <FormField label="Origem" htmlFor={originId}>
+          <Select
+            id={originId}
+            value={filters.origin ?? 'all'}
+            onChange={(event) => {
+              const value = event.target.value;
+              onFiltersChange({
+                ...filters,
+                origin: ORIGIN_OPTIONS.find((o) => o.value === value)?.value ?? 'all',
+              });
+            }}
+          >
+            <option value="all">Todas</option>
+            {ORIGIN_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </Select>
+        </FormField>
+
         {/* 38 px = altura do `.input-base` (py-2 + 20 de linha + bordas); o botão md (40 px) sairia 2 px do alinhamento. */}
         <Button
           variant="outline"
@@ -289,6 +315,14 @@ function VulnRow({ vuln, onClick }: VulnRowProps) {
       <Td>
         <div className="text-slate-700 dark:text-slate-200">{vuln.assetName}</div>
         <div className="mt-0.5 font-mono text-xs text-slate-500 dark:text-slate-400">{vuln.assetHost}</div>
+        {vuln.removedStation && (
+          <div
+            className="mt-0.5 text-xs font-medium text-amber-700 dark:text-amber-400"
+            data-testid="removed-station-tag"
+          >
+            Estação removida
+          </div>
+        )}
       </Td>
       <Td className="hidden min-w-[12rem] 2xl:table-cell">
         <span className="font-mono text-xs text-slate-500 dark:text-slate-400">{vuln.owaspId}</span>

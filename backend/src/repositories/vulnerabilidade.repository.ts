@@ -2,15 +2,38 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../config/db.js';
 import { STATUS_FINDING_ENCERRADO } from '../models/dominio.model.js';
 import type {
+  ContagemOrigem,
   FiltrosVulnerabilidade,
   FindingComOrigem,
   FindingComScan,
   OrdemVulnerabilidade,
+  OrigemAchado,
 } from '../models/vulnerabilidade.model.js';
 
 export type { FindingComScan };
 
 const COM_ATIVO = { scan: { include: { asset: true } } } as const;
+
+/**
+ * Origem do achado (DT37) como `where`. Achado de estacao (B14) e o que tem base de vulnerabilidade;
+ * sem estacao vinculada (workstationId NULL), e de estacao removida. As tres sao disjuntas e cobrem
+ * todos os achados: a soma das contagens por origem e sempre o total.
+ */
+export const WHERE_ORIGEM: Record<OrigemAchado, Prisma.FindingWhereInput> = {
+  scanner: { baseVulnerabilidade: null },
+  estacao: { baseVulnerabilidade: { not: null }, workstationId: { not: null } },
+  'estacao-removida': { baseVulnerabilidade: { not: null }, workstationId: null },
+};
+
+/** Contagem por origem dentro de um `where` (tres contagens no banco; soma = total do `where`). */
+async function contarPorOrigem(where: Prisma.FindingWhereInput): Promise<ContagemOrigem> {
+  const [scanner, estacao, estacaoRemovida] = await Promise.all(
+    (['scanner', 'estacao', 'estacao-removida'] as const).map((o) =>
+      prisma.finding.count({ where: { AND: [where, WHERE_ORIGEM[o]] } }),
+    ),
+  );
+  return { scanner, estacao, estacaoRemovida };
+}
 
 /** Campo do banco de cada campo de ordenacao da API. */
 const COLUNA = { detectadoEm: 'criadoEm', cvss: 'cvss', descricao: 'descricao' } as const;
@@ -29,6 +52,7 @@ function filtro(f: FiltrosVulnerabilidade): Prisma.FindingWhereInput {
     ...(f.severidade ? { severidade: f.severidade } : {}),
     ...(f.status ? { status: f.status } : {}),
     ...(f.ativoId ? { scan: { assetId: f.ativoId } } : {}),
+    ...(f.origem ? WHERE_ORIGEM[f.origem] : {}),
     ...(termo
       ? {
           OR: [
@@ -62,12 +86,13 @@ function ordem(o: OrdemVulnerabilidade): Prisma.FindingOrderByWithRelationInput[
  */
 export async function listarPagina(f: FiltrosVulnerabilidade, o: OrdemVulnerabilidade, pagina: number, tamanho: number) {
   const where = filtro(f);
-  const [findings, total, ativos, porSeveridade, porStatus] = await Promise.all([
+  const [findings, total, ativos, porSeveridade, porStatus, porOrigem] = await Promise.all([
     prisma.finding.findMany({ where, include: COM_ATIVO, orderBy: ordem(o), skip: (pagina - 1) * tamanho, take: tamanho }),
     prisma.finding.count({ where }),
     prisma.asset.count({ where: { scans: { some: { findings: { some: where } } } } }),
     prisma.finding.groupBy({ by: ['severidade'], where, _count: { _all: true } }),
     prisma.finding.groupBy({ by: ['status'], where, _count: { _all: true } }),
+    contarPorOrigem(where),
   ]);
   return {
     findings: findings as FindingComScan[],
@@ -75,6 +100,7 @@ export async function listarPagina(f: FiltrosVulnerabilidade, o: OrdemVulnerabil
     ativos,
     porSeveridade: porSeveridade.map((g) => ({ rotulo: g.severidade, total: g._count._all })),
     porStatus: porStatus.map((g) => ({ rotulo: g.status, total: g._count._all })),
+    porOrigem,
   };
 }
 
@@ -107,7 +133,7 @@ const EM_ABERTO: Prisma.FindingWhereInput = { status: { notIn: STATUS_FINDING_EN
  * de 3 s.
  */
 export async function panoramaAbertos(recentes: number, notaCritica: number) {
-  const [grupos, criticos, lista] = await Promise.all([
+  const [grupos, criticos, lista, porOrigem] = await Promise.all([
     prisma.finding.groupBy({ by: ['severidade'], where: EM_ABERTO, _count: { _all: true } }),
     prisma.finding.count({ where: { ...EM_ABERTO, cvss: { gte: notaCritica } } }),
     prisma.finding.findMany({
@@ -116,11 +142,14 @@ export async function panoramaAbertos(recentes: number, notaCritica: number) {
       orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }],
       take: recentes,
     }),
+    contarPorOrigem(EM_ABERTO),
   ]);
   return {
     porSeveridade: grupos.map((g) => ({ severidade: g.severidade, total: g._count._all })),
     criticos,
     recentes: lista as FindingComScan[],
+    // DT37: os abertos por origem (scanner, estacoes inscritas, estacoes removidas); soma = abertos.
+    porOrigem,
   };
 }
 

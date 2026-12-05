@@ -51,7 +51,7 @@ function textoAlerta(f: { categoriaOwasp: string; cve: string | null; programa?:
  * a lista vem vazia, como as outras listas tecnicas.
  *
  * `kpis.indiceRiscoTecnico` e `evolucaoRisco` (B25b) tem o mesmo nivel de acesso dos KPIs
- * tecnicos: `null` para o Colaborador.
+ * tecnicos: `null` para o Colaborador. Idem `vulnerabilidadesPorOrigem` (DT37).
  */
 export async function painel(perfil: string) {
   const operador = OPERADORES.includes(perfil);
@@ -79,6 +79,7 @@ export async function painel(perfil: string) {
         colaboradoresTreinados: null, // contagem de campanha: so para os operadores
       },
       distribuicaoSeveridade: null,
+      vulnerabilidadesPorOrigem: null, // DT37: tecnico, como a distribuicao
       evolucaoRisco: null,
       vulnerabilidadesRecentes: [],
       ativosMaiorRisco: [],
@@ -116,6 +117,10 @@ export async function painel(perfil: string) {
       colaboradoresTreinados: colaboradoresTreinados(campanhas),
     },
     distribuicaoSeveridade: sev,
+    // DT37: as abertas por origem (scanner, estacoes inscritas, estacoes removidas), soma =
+    // kpis.vulnerabilidadesAbertas. Os achados de estacao removida nao aparecem em nenhuma estacao;
+    // sem esta parcela, o total do painel nao batia com nada que desse para abrir.
+    vulnerabilidadesPorOrigem: abertos.porOrigem,
     evolucaoRisco: await evolucaoRisco(),
     vulnerabilidadesRecentes: abertos.recentes.map(mapFinding),
     ativosMaiorRisco: await ativosMaiorRisco(),

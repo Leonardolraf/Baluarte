@@ -221,6 +221,29 @@ export interface Vulnerability {
   historyComplete?: boolean;
   /** De onde o achado veio: a varredura que o gerou (só no detalhe). */
   origin?: { scanId: string; scanStartedAt: string; assetId: string } | null;
+  /**
+   * DT37: achado de estação que foi removida — nome e host gravados na exclusão e quando ela
+   * aconteceu (`removedAt` null nos achados anteriores ao DT37, sem data registrada). Null nos demais.
+   */
+  removedStation?: RemovedStationRef | null;
+}
+
+export interface RemovedStationRef {
+  name: string;
+  host: string | null;
+  removedAt: string | null;
+}
+
+/**
+ * Origem do achado (DT37): varredura de ativo, estação inscrita ou estação removida. As três
+ * somam o total; os de estação removida não aparecem em nenhuma estação.
+ */
+export type VulnerabilityOrigin = 'scanner' | 'station' | 'removed_station';
+
+export interface OriginCount {
+  scanner: number;
+  station: number;
+  removedStation: number;
 }
 
 export interface VulnerabilityFilters {
@@ -229,6 +252,8 @@ export interface VulnerabilityFilters {
   query?: string;
   /** Só os achados das varreduras deste ativo (`ativoId` no servidor; ativo inexistente → 404). */
   assetId?: string;
+  /** DT37: só os achados desta origem (`origem` no servidor). */
+  origin?: VulnerabilityOrigin | 'all';
 }
 
 export interface VulnerabilitySummary {
@@ -236,6 +261,8 @@ export interface VulnerabilitySummary {
   bySeverity: Record<Severity, number>;
   byStatus: Record<VulnerabilityStatus, number>;
   assets: number;
+  /** DT37: o filtro por origem (soma = total); null quando o servidor não informa. */
+  byOrigin: OriginCount | null;
 }
 
 /** Tamanho padrão da página da lista de vulnerabilidades (o servidor aceita até 100). */
@@ -592,6 +619,11 @@ export interface DashboardMetrics {
   kpis: DashboardKpis;
   /** `null` para o Colaborador (RN-006). */
   severityDistribution: Record<Severity, number> | null;
+  /**
+   * DT37: as vulnerabilidades abertas por origem (soma = `kpis.openVulnerabilities`). `null` para o
+   * Colaborador e quando o servidor não informa (API anterior ao DT37) — nunca zeros inventados.
+   */
+  openByOrigin: OriginCount | null;
   recentFindings: Vulnerability[];
   /** Os 5 ativos de maior risco (B25); vazio para o Colaborador. */
   topRiskAssets: AssetRisk[];
@@ -909,6 +941,23 @@ export interface Station {
    * informou (versão sem o W02): desconhecido, nunca "nenhum".
    */
   activeThreats: number | null;
+  /**
+   * Achados da estação (programas com CVE, B14): todos e os ainda em aberto. Na lista, null quando
+   * o servidor não informa (API anterior ao DT37); no detalhe, sempre número.
+   */
+  findingsTotal: number | null;
+  findingsOpen: number | null;
+}
+
+/** DT37: achados de uma estação removida, agrupados pela estação de onde vieram. */
+export interface RemovedStationFindings {
+  /** Nome e host gravados na exclusão (null se o servidor não tiver o dado). */
+  name: string | null;
+  host: string | null;
+  /** Quando foi removida; null nos achados anteriores ao DT37 (sem data registrada). */
+  removedAt: string | null;
+  total: number;
+  open: number;
 }
 
 /** Origem do programa no inventário (tabela do osquery). */
@@ -954,7 +1003,6 @@ export interface StationDetail extends Station {
   offlineAfterSec: number;
   software: StationSoftware[];
   ports: StationPort[];
-  /** Achados da estação (programas com CVE, B14): todos e os ainda em aberto. */
   findingsTotal: number;
   findingsOpen: number;
   /** W02: detecções de malware (as ativas primeiro); null = a API não informou (desconhecido). */
@@ -999,7 +1047,22 @@ export interface StationVerification {
 
 export interface StationListResponse {
   items: Station[];
-  summary: { total: number; online: number; offline: number; offlineAfterSec: number };
+  summary: {
+    total: number;
+    online: number;
+    offline: number;
+    offlineAfterSec: number;
+    /**
+     * DT37: achados das estações inscritas e das removidas (total e abertos); a soma das duas é o
+     * que entra nos totais globais como achado de estação. Null quando o servidor não informa.
+     */
+    findings: {
+      stations: { total: number; open: number };
+      removedStations: { total: number; open: number };
+    } | null;
+  };
+  /** DT37: estações removidas que deixaram achados; null quando o servidor não informa. */
+  removedStations: RemovedStationFindings[] | null;
 }
 
 /** Estado do código de vínculo (#9), derivado pelo servidor; o código em si nunca volta. */

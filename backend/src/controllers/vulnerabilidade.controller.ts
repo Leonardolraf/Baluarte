@@ -13,6 +13,7 @@ import {
   type Direcao,
   type FiltrosVulnerabilidade,
   type FormatoRelatorio,
+  type OrigemAchado,
 } from '../models/vulnerabilidade.model.js';
 import * as vulnerabilidadeService from '../services/vulnerabilidade.service.js';
 import { enviar, enviarArquivo } from '../utils/resposta.js';
@@ -38,11 +39,12 @@ function filtrosDe(req: Request): FiltrosVulnerabilidade {
     status: rotuloDaLista(STATUS_FINDING, parametro(req, 'status')),
     q: parametro(req, 'q'),
     ativoId: parametro(req, 'ativoId'),
+    origem: parametro(req, 'origem') as OrigemAchado | undefined,
   };
 }
 
 /**
- * GET /vulnerabilidades?severidade=&status=&q=&ativoId=&pagina=&tamanho=&ordenar=&direcao=
+ * GET /vulnerabilidades?severidade=&status=&q=&ativoId=&origem=&pagina=&tamanho=&ordenar=&direcao=
  * (Administrador/Analista). Paginada no servidor (padrao 20, maximo 100); sem `ordenar`, a
  * mais recente primeiro. Parametro invalido: 400 com codigo proprio; ativo inexistente: 404.
  */
@@ -68,12 +70,12 @@ async function exportar(req: Request, res: Response, formato: FormatoRelatorio) 
   enviarArquivo(res, arquivo, tipo, nomeArquivo);
 }
 
-/** GET /vulnerabilidades/relatorio.pdf?severidade=&status=&q=&ativoId= (Administrador/Analista; B24). */
+/** GET /vulnerabilidades/relatorio.pdf?severidade=&status=&q=&ativoId=&origem= (Administrador/Analista; B24). */
 export async function exportarRelatorio(req: Request, res: Response) {
   return exportar(req, res, 'PDF');
 }
 
-/** GET /vulnerabilidades/relatorio.xlsx?severidade=&status=&q=&ativoId= (Administrador/Analista; Melhorias #17). */
+/** GET /vulnerabilidades/relatorio.xlsx?severidade=&status=&q=&ativoId=&origem= (Administrador/Analista; Melhorias #17). */
 export async function exportarRelatorioExcel(req: Request, res: Response) {
   return exportar(req, res, 'XLSX');
 }

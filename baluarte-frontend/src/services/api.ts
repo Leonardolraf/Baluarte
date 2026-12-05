@@ -62,6 +62,7 @@ import type {
   UserInput,
   Vulnerability,
   VulnerabilityFilters,
+  VulnerabilityOrigin,
   VulnerabilityListOptions,
   VulnerabilityListResponse,
   VulnerabilitySortKey,
@@ -353,6 +354,13 @@ export function vulnerabilitySortParams(
   }
 }
 
+/** DT37: origem da tela → valor de `origem` no servidor. */
+const ORIGIN_TO_PARAM: Record<VulnerabilityOrigin, string> = {
+  scanner: 'scanner',
+  station: 'estacao',
+  removed_station: 'estacao-removida',
+};
+
 /** Filtros da tela → query do servidor (lista e relatório usam os mesmos). */
 function vulnerabilityFilterParams(filters: VulnerabilityFilters): Record<string, string> {
   const params: Record<string, string> = {};
@@ -366,6 +374,7 @@ function vulnerabilityFilterParams(filters: VulnerabilityFilters): Record<string
   if (query) params.q = query;
   const assetId = filters.assetId?.trim();
   if (assetId) params.ativoId = assetId;
+  if (filters.origin && filters.origin !== 'all') params.origem = ORIGIN_TO_PARAM[filters.origin];
   return params;
 }
 
