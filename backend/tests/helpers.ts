@@ -63,7 +63,42 @@ export function prepararBanco(testFileUrl: string): void {
   configurarBancoDeTeste(testFileUrl);
   // migrate reset cria o banco se faltar, apaga tudo e reaplica as migrations (testa as migrations de verdade).
   npx('prisma migrate reset --force --skip-seed --skip-generate');
+  usarPapelAplicacao();
   npx('tsx prisma/seed.ts');
+}
+
+/**
+ * Papel de aplicacao dos testes (B38). E do servidor, nao do banco: todos os arquivos de teste
+ * (e execucoes simultaneas com TEST_DB_PREFIXO) usam o mesmo nome e a mesma senha, para um nao
+ * trocar a senha do outro no meio. Nome proprio, distinto do `baluarte_app` do Compose, para a
+ * suite nunca mexer na senha do papel que a API local usa. So vale no Postgres local.
+ */
+export const PAPEL_APLICACAO_TESTE = { usuario: 'baluarte_app_teste', senha: 'senha-papel-app-somente-testes' };
+
+/**
+ * Como em producao (B38): DIRECT_URL fica com o dono (migrations, e quem precisa mexer no banco
+ * por fora da aplicacao, via `prismaDono`), e DATABASE_URL passa ao papel de aplicacao, criado e
+ * ajustado pelo scripts/papel-aplicacao.ts. A app, o seed e o Prisma dos testes conectam com ele:
+ * permissao faltando aparece como erro em qualquer teste que use a rota.
+ */
+export function usarPapelAplicacao(): string {
+  const url = new URL(process.env.DIRECT_URL!);
+  url.username = PAPEL_APLICACAO_TESTE.usuario;
+  url.password = PAPEL_APLICACAO_TESTE.senha;
+  process.env.DATABASE_URL = url.toString();
+  delete process.env.PAPEL_APLICACAO;
+  npx('tsx scripts/papel-aplicacao.ts');
+  return url.toString();
+}
+
+/**
+ * Cliente Prisma com a credencial do DONO (DIRECT_URL), para o que a aplicacao nao pode fazer:
+ * adulterar o AuditLog no teste de integridade, ligar/desligar trigger, simular papeis. Quem
+ * chama desconecta no fim.
+ */
+export async function prismaDono() {
+  const { PrismaClient } = await import('@prisma/client');
+  return new PrismaClient({ datasourceUrl: process.env.DIRECT_URL });
 }
 
 /**

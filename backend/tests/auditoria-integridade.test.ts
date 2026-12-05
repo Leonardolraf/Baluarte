@@ -9,13 +9,16 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { ADMIN, ANALISTA, chamar, encerrarServidor, esperaErro, iniciarServidor, login, prepararBanco } from './helpers.js';
+import { ADMIN, ANALISTA, chamar, encerrarServidor, esperaErro, iniciarServidor, login, prepararBanco, prismaDono } from './helpers.js';
 
 prepararBanco(import.meta.url);
 
 const { app } = await import('../src/app.js');
 const { prisma } = await import('../src/config/db.js');
 const { registrarAuditoria } = await import('../src/services/auditoria.service.js');
+// B38: a app conecta com o papel de aplicacao, que nao desliga trigger nem altera o AuditLog.
+// A adulteracao simulada abaixo e coisa de quem tem a credencial do dono.
+const dono = await prismaDono();
 
 let admin: string;
 let analista: string;
@@ -53,15 +56,15 @@ async function integridade() {
  * Executa SQL com a trava (se existir) e, se pedido, o encadeamento desligados, so nesta
  * transacao. Funciona com e sem a migration auditoria_imutavel.
  */
-async function semTrava(sql: ReturnType<typeof prisma.$executeRaw>[], tambemEncadear = false) {
+async function semTrava(sql: ReturnType<typeof dono.$executeRaw>[], tambemEncadear = false) {
   const desejados = ['AuditLog_somente_insercao', ...(tambemEncadear ? ['AuditLog_encadear'] : [])];
-  const existentes = await prisma.$queryRaw<{ tgname: string }[]>`
+  const existentes = await dono.$queryRaw<{ tgname: string }[]>`
     SELECT tgname FROM pg_trigger WHERE tgrelid = '"AuditLog"'::regclass AND tgname = ANY(${desejados})`;
   const gatilhos = existentes.map((t) => `"${t.tgname}"`);
-  return prisma.$transaction([
-    ...gatilhos.map((g) => prisma.$executeRawUnsafe(`ALTER TABLE "AuditLog" DISABLE TRIGGER ${g}`)),
+  return dono.$transaction([
+    ...gatilhos.map((g) => dono.$executeRawUnsafe(`ALTER TABLE "AuditLog" DISABLE TRIGGER ${g}`)),
     ...sql,
-    ...gatilhos.map((g) => prisma.$executeRawUnsafe(`ALTER TABLE "AuditLog" ENABLE TRIGGER ${g}`)),
+    ...gatilhos.map((g) => dono.$executeRawUnsafe(`ALTER TABLE "AuditLog" ENABLE TRIGGER ${g}`)),
   ]);
 }
 
@@ -88,6 +91,7 @@ before(async () => {
 after(async () => {
   await encerrarServidor();
   await prisma.$disconnect();
+  await dono.$disconnect();
 });
 
 describe('B29: encadeamento por hash (trigger de INSERT)', () => {
@@ -162,13 +166,13 @@ describe('B29: encadeamento por hash (trigger de INSERT)', () => {
 describe('B29: verificação acusa adulteração', () => {
   it('registro alterado: quebra no próprio registro (CONTEUDO_ALTERADO)', async () => {
     const alvo = (await prisma.auditLog.findMany({ where: { acao: 'CONCORRENTE_B29' }, orderBy: { sequencia: 'asc' }, take: 3 }))[2];
-    await semTrava([prisma.$executeRaw`UPDATE "AuditLog" SET "detalhe" = 'adulterado' WHERE "id" = ${alvo.id}`]);
+    await semTrava([dono.$executeRaw`UPDATE "AuditLog" SET "detalhe" = 'adulterado' WHERE "id" = ${alvo.id}`]);
     let v = await integridade();
     assert.equal(v.integra, false);
     assert.deepEqual(v.primeiraQuebra, { id: alvo.id, timestamp: alvo.timestamp.toISOString(), motivo: 'CONTEUDO_ALTERADO' });
     assert.ok(v.registrosVerificados < (await prisma.auditLog.count()), 'para na primeira quebra');
 
-    await semTrava([prisma.$executeRaw`UPDATE "AuditLog" SET "detalhe" = ${alvo.detalhe} WHERE "id" = ${alvo.id}`]);
+    await semTrava([dono.$executeRaw`UPDATE "AuditLog" SET "detalhe" = ${alvo.detalhe} WHERE "id" = ${alvo.id}`]);
     v = await integridade();
     assert.equal(v.integra, true, 'conteúdo restaurado volta a conferir');
   });
@@ -178,7 +182,7 @@ describe('B29: verificação acusa adulteração', () => {
     const linhas = await cadeia();
     assert.equal(linhas[linhas.findIndex((l) => l.id === alvo.id) + 1].id, seguinte.id, 'registros consecutivos');
     await semTrava([
-      prisma.$executeRaw`UPDATE "AuditLog" SET "detalhe" = 'adulterado',
+      dono.$executeRaw`UPDATE "AuditLog" SET "detalhe" = 'adulterado',
         "hash" = auditoria_calcular_hash("hashAnterior", "id", "usuarioId", "acao", 'adulterado', "timestamp")
         WHERE "id" = ${alvo.id}`,
     ]);
@@ -187,14 +191,14 @@ describe('B29: verificação acusa adulteração', () => {
     assert.equal(v.primeiraQuebra?.id, seguinte.id);
     assert.equal(v.primeiraQuebra?.motivo, 'ELO_QUEBRADO');
 
-    await semTrava([prisma.$executeRaw`UPDATE "AuditLog" SET "detalhe" = ${alvo.detalhe}, "hash" = ${alvo.hash} WHERE "id" = ${alvo.id}`]);
+    await semTrava([dono.$executeRaw`UPDATE "AuditLog" SET "detalhe" = ${alvo.detalhe}, "hash" = ${alvo.hash} WHERE "id" = ${alvo.id}`]);
     v = await integridade();
     assert.equal(v.integra, true);
   });
 
   it('registro apagado do meio: quebra no seguinte (ELO_QUEBRADO)', async () => {
     const [alvo, seguinte] = await prisma.auditLog.findMany({ where: { acao: 'LOTE_B29' }, orderBy: { sequencia: 'asc' }, take: 2, skip: 500 });
-    await semTrava([prisma.$executeRaw`DELETE FROM "AuditLog" WHERE "id" = ${alvo.id}`]);
+    await semTrava([dono.$executeRaw`DELETE FROM "AuditLog" WHERE "id" = ${alvo.id}`]);
     let v = await integridade();
     assert.equal(v.integra, false);
     assert.equal(v.primeiraQuebra?.id, seguinte.id);
@@ -203,7 +207,7 @@ describe('B29: verificação acusa adulteração', () => {
     // Devolve a linha exatamente como era (com o encadeamento desligado, senao o trigger a regravaria no fim).
     await semTrava(
       [
-        prisma.$executeRaw`INSERT INTO "AuditLog" ("id", "usuarioId", "acao", "detalhe", "timestamp", "sequencia", "hashAnterior", "hash")
+        dono.$executeRaw`INSERT INTO "AuditLog" ("id", "usuarioId", "acao", "detalhe", "timestamp", "sequencia", "hashAnterior", "hash")
           VALUES (${alvo.id}, ${alvo.usuarioId}, ${alvo.acao}, ${alvo.detalhe}, ${alvo.timestamp}, ${alvo.sequencia}, ${alvo.hashAnterior}, ${alvo.hash})`,
       ],
       true,
@@ -215,13 +219,13 @@ describe('B29: verificação acusa adulteração', () => {
   it('registro sem hash (gravado sem o trigger): SEM_HASH', async () => {
     const ultimo = (await cadeia()).at(-1)!;
     await semTrava(
-      [prisma.$executeRaw`INSERT INTO "AuditLog" ("id", "acao", "sequencia") VALUES ('sem-hash-b29', 'SEM_HASH_B29', ${ultimo.sequencia + 1n})`],
+      [dono.$executeRaw`INSERT INTO "AuditLog" ("id", "acao", "sequencia") VALUES ('sem-hash-b29', 'SEM_HASH_B29', ${ultimo.sequencia + 1n})`],
       true,
     );
     const v = await integridade();
     assert.equal(v.integra, false);
     assert.deepEqual([v.primeiraQuebra?.id, v.primeiraQuebra?.motivo], ['sem-hash-b29', 'SEM_HASH']);
-    await semTrava([prisma.$executeRaw`DELETE FROM "AuditLog" WHERE "id" = 'sem-hash-b29'`]);
+    await semTrava([dono.$executeRaw`DELETE FROM "AuditLog" WHERE "id" = 'sem-hash-b29'`]);
     assert.equal((await integridade()).integra, true);
   });
 });

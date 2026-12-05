@@ -12,7 +12,7 @@
 #
 # A porta 8081 (e não 5173) é de propósito: 5173 é o dev server do Vite, que o
 # Playwright reutiliza se estiver ocupada — a stack Docker e o modo mock convivem.
-# Variáveis num `.env` na raiz (ver .env.example): POSTGRES_PASSWORD (obrigatória), JWT_PRIVATE_KEY, JWT_HS256_ACEITAR_ATE, NODE_ENV,
+# Variáveis num `.env` na raiz (ver .env.example): POSTGRES_PASSWORD (obrigatória), JWT_PRIVATE_KEY, JWT_HS256_ACEITAR_ATE, PAPEL_APLICACAO_SENHA, NODE_ENV,
 # SMTP_*, EMAIL_REMETENTE, SEED_CONTRATO, SEED_DEMO, SEMEAR_PROIBIDO, CORS_ORIGIN, FRONTEND_URL, HTTPS_REDIRECT, HTTPS_PORT, HSTS_MAX_AGE,
 # DOMINIO_INTERNO, VIRUSTOTAL_API_KEY, NVD_API_KEY, CRUZAMENTO_AUTOMATICO, VARREDURA_REAL, VARREDURA_REAL_ALVOS,
 # VARREDURA_REAL_FERRAMENTAS, ZAP_API_KEY (perfil varredura-real, W01).
@@ -48,8 +48,16 @@ services:
   backend:
     build: ./backend
     environment:
-      - DATABASE_URL=postgresql://baluarte:${POSTGRES_PASSWORD}@db:5432/baluarte?schema=public
+      # B38: a API conecta com o papel de aplicação (PAPEL_APLICACAO), que não é dono das tabelas:
+      # sem ALTER (não desliga a trava do AuditLog) e sem UPDATE/DELETE/TRUNCATE no AuditLog.
+      # DIRECT_URL é o dono (POSTGRES_USER), usado só pelo `migrate deploy` e pelo
+      # scripts/papel-aplicacao.ts no entrypoint. DATABASE_URL vazio = o entrypoint o monta da
+      # DIRECT_URL com o PAPEL_APLICACAO e a senha dele: PAPEL_APLICACAO_SENHA do .env ou, vazia,
+      # gerada no volume (/data/db-app.secret), como a chave do JWT. A API sobe sem a credencial do dono.
+      - DATABASE_URL=
       - DIRECT_URL=postgresql://baluarte:${POSTGRES_PASSWORD}@db:5432/baluarte?schema=public
+      - PAPEL_APLICACAO=${PAPEL_APLICACAO:-baluarte_app}
+      - PAPEL_APLICACAO_SENHA=${PAPEL_APLICACAO_SENHA:-}
       # JWT RS256 (W07). Vazio = o entrypoint gera a chave privada RSA no volume
       # (/data/jwt-private.pem) na primeira subida. Nunca há chave fixa versionada; em
       # NODE_ENV=production a API não sobe sem chave RSA válida (>= 2048 bits).
@@ -106,7 +114,7 @@ services:
       - VARREDURA_REAL=${VARREDURA_REAL:-0}
       - VARREDURA_REAL_ALVOS=${VARREDURA_REAL_ALVOS:-}
       - VARREDURA_REAL_FERRAMENTAS=${VARREDURA_REAL_FERRAMENTAS:-}
-    # /data guarda só a chave do JWT gerada (jwt-private.pem; o jwt.secret antigo, se houver), os marcadores dos seeds e as senhas do seed:demo
+    # /data guarda só a chave do JWT gerada (jwt-private.pem; o jwt.secret antigo, se houver), a senha gerada do papel de aplicação (db-app.secret, B38), os marcadores dos seeds e as senhas do seed:demo
     # (senhas-demo.txt, DT32; os dados ficam no Postgres). Backup do banco (pg_dump) não leva o /data.
     volumes:
       - backend-data:/data
@@ -315,9 +323,23 @@ services:
       context: ./backend
       dockerfile: Dockerfile.worker
     profiles: ["varredura-real"]
+    # B38: o worker grava como o papel de aplicação, igual à API, e nunca recebe a credencial do
+    # dono. A senha é a do .env (PAPEL_APLICACAO_SENHA) ou a que o entrypoint da API gerou no volume
+    # backend-data, montado aqui só para leitura; o worker sobe depois da API saudável, quando o
+    # papel e as permissões já existem.
+    command:
+      - sh
+      - -c
+      - >-
+        SENHA="$${PAPEL_APLICACAO_SENHA:-$$(cat /data/db-app.secret)}" &&
+        DATABASE_URL="postgresql://$${PAPEL_APLICACAO}:$${SENHA}@db:5432/baluarte?schema=public" &&
+        DIRECT_URL="$$DATABASE_URL" && PAPEL_APLICACAO_SENHA= && SENHA= &&
+        export DATABASE_URL DIRECT_URL && exec npx tsx src/worker.ts
+    volumes:
+      - backend-data:/data:ro
     environment:
-      - DATABASE_URL=postgresql://baluarte:${POSTGRES_PASSWORD}@db:5432/baluarte?schema=public
-      - DIRECT_URL=postgresql://baluarte:${POSTGRES_PASSWORD}@db:5432/baluarte?schema=public
+      - PAPEL_APLICACAO=${PAPEL_APLICACAO:-baluarte_app}
+      - PAPEL_APLICACAO_SENHA=${PAPEL_APLICACAO_SENHA:-}
       - VARREDURA_REAL=${VARREDURA_REAL:-0}
       - VARREDURA_REAL_ALVOS=${VARREDURA_REAL_ALVOS:-}
       - VARREDURA_REAL_FERRAMENTAS=${VARREDURA_REAL_FERRAMENTAS:-}

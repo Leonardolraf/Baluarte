@@ -43,8 +43,14 @@ services:
         condition: service_healthy
     ports: !override ["127.0.0.1:8080:8080"]  # só o Tailscale Funnel publica; !override, não !reset (que remove a porta)
     environment:
-      - DATABASE_URL=postgresql://baluarte:${POSTGRES_PASSWORD}@db:5432/baluarte?schema=public   # plano B: ${SUPABASE_DATABASE_URL}
-      - DIRECT_URL=postgresql://baluarte:${POSTGRES_PASSWORD}@db:5432/baluarte?schema=public     # plano B: ${SUPABASE_DIRECT_URL}
+      # B38: papel de aplicação, como no docker-compose.yml. DATABASE_URL vazio = o entrypoint monta
+      # a URL do papel `baluarte_app` com a senha gerada no volume backend-data (/data/db-app.secret)
+      # e roda o scripts/papel-aplicacao.ts com a DIRECT_URL (dono) depois das migrations.
+      # Plano B (Supabase): DATABASE_URL=${SUPABASE_DATABASE_URL} com o usuário do pooler
+      # `baluarte_app.<projeto>` e a senha do papel, PAPEL_APLICACAO=baluarte_app, e
+      # DIRECT_URL=${SUPABASE_DIRECT_URL} (o dono, postgres). Roteiro no README, "Papel de aplicação".
+      - DATABASE_URL=
+      - DIRECT_URL=postgresql://baluarte:${POSTGRES_PASSWORD}@db:5432/baluarte?schema=public
       - SEED_DEMO=0       # o seed-demo faz deleteMany e recria as contas de demonstração (senhas aleatórias em /data, DT32)
       - SEED_CONTRATO=0   # criaria contas com as senhas públicas do README
       # DT28: trava. Com SEMEAR_PROIBIDO=1, qualquer SEED_*=1 (vindo de onde for) faz o entrypoint

@@ -2,6 +2,41 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — Papel de aplicação no banco, sem poder desligar a trava da auditoria (B38)
+
+A API conectava com o papel dono das tabelas, que pode `ALTER TABLE "AuditLog" DISABLE TRIGGER` e,
+com isso, desligar a trava do B29. Agora são duas credenciais: `DIRECT_URL` com o dono, só para as
+migrations e o script do papel, e `DATABASE_URL` com o papel de aplicação, para a API, os seeds e a
+retenção agendada.
+
+- **`backend/scripts/papel-aplicacao.ts`** (idempotente, roda com o dono): cria o papel se faltar,
+  revoga tudo e concede de novo só CRUD nas tabelas de negócio, `SELECT`/`INSERT` no `AuditLog`,
+  `USAGE` nas sequences de chave (nunca na da trilha), `EXECUTE` nas três funções que a API chama e
+  a policy `papel_aplicacao` nas tabelas com RLS. Recusa papel com atributo de administrador,
+  membro do dono ou dono de objeto; com o mesmo usuário nas duas URLs, só avisa.
+- **Migration `20261205140000_papel_aplicacao`:** `auditoria_encadear()` vira `SECURITY DEFINER`
+  com `search_path` fixo, para o papel não precisar de permissão na sequence da trilha.
+- **Entrypoint e Compose:** `DATABASE_URL` vazio + `PAPEL_APLICACAO=baluarte_app`. A senha vem de
+  `PAPEL_APLICACAO_SENHA` ou é gerada no volume (`/data/db-app.secret`). Depois do
+  `migrate deploy`, roda o script, e a API sobe sem a credencial do dono no ambiente. O
+  `scanner-worker` da varredura real (W01) também conecta como o papel, lendo a senha do volume
+  só para leitura. Sem
+  `DIRECT_URL`, ou com o mesmo usuário, continua a credencial única de antes.
+- **Testes:** o `prepararBanco` passa a app e o seed para o papel `baluarte_app_teste`, e cada
+  arquivo segue com o seu banco. O que só o dono faz (adulterar a trilha, desligar a trava,
+  simular os papéis do Supabase) usa `prismaDono()`. `tests/papel-aplicacao.test.ts` prova que,
+  com o papel, falham `DISABLE TRIGGER`, `UPDATE`, `DELETE`, `TRUNCATE`, `nextval`/`setval` da
+  trilha, `CREATE TABLE` e a leitura do `_prisma_migrations`. O e2e real usa `baluarte_app_e2e`.
+- **Documentado, não operado:** o release na VM (o PR traz o passo a passo) e o plano B no
+  Supabase, onde a restauração semanal desfaz `GRANT` e o script tem de rodar depois de cada uma.
+- **Medido em 05/12/2026**, Postgres 17 local descartável, com a app conectando como o papel:
+  backend 1296/1296 sobre a `main` `48f95cd` (com W02, W03, W05, W07 e W08); numa rodada anterior,
+  sobre `1b5e787`, 1267/1268, e a falha foi o caso "teto absoluto do envio" do
+  `tests/seguranca/reserva-heartbeat.test.ts`, intermitente também na `main` sem o B38 (1 em 5
+  rodadas isoladas nas duas). `tests/papel-aplicacao.test.ts` 9/9, entrypoint 16/16. e2e real
+  (Playwright contra a API, com o papel `baluarte_app_e2e`): 16 passaram e 5 foram pulados (os de
+  ClamAV, que não estava no ar).
+
 ## 2026-12-05 — Achados de estação removida com lugar e conta que fecha (DT37)
 
 `Finding.workstationId` usa `onDelete: SetNull`: quando uma estação era apagada (só por SQL; a API

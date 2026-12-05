@@ -2,14 +2,18 @@
 // AuditLog e imutavel no banco: UPDATE, DELETE e TRUNCATE recusados pelos triggers, com
 // excecao so para a retencao de 12 meses (auditoria_aplicar_retencao). A cadeia de hash e a
 // verificacao estao em auditoria-integridade.test.ts. Banco isolado (ver helpers.ts).
+// B38: a app conecta com o papel de aplicacao, que ja nem tem UPDATE/DELETE/TRUNCATE no AuditLog
+// (tests/papel-aplicacao.test.ts). A trava continua valendo para o DONO, e e isso que estes
+// testes provam: as tentativas abaixo vao com a credencial do dono e quem recusa e o trigger.
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { ADMIN, chamar, encerrarServidor, iniciarServidor, login, prepararBanco } from './helpers.js';
+import { ADMIN, chamar, encerrarServidor, iniciarServidor, login, prepararBanco, prismaDono } from './helpers.js';
 
 prepararBanco(import.meta.url);
 
 const { app } = await import('../src/app.js');
 const { prisma } = await import('../src/config/db.js');
+const dono = await prismaDono();
 
 let admin: string;
 let colaborador: string;
@@ -39,6 +43,7 @@ before(async () => {
 after(async () => {
   await encerrarServidor();
   await prisma.$disconnect();
+  await dono.$disconnect();
 });
 
 async function integridade() {
@@ -48,44 +53,45 @@ async function integridade() {
 }
 
 describe('B29 trava: só inserção no banco', () => {
-  it('UPDATE pelo Prisma falha', async () => {
-    await assert.rejects(prisma.auditLog.update({ where: { id: recente }, data: { detalhe: 'x' } }), recusa);
-    await assert.rejects(prisma.auditLog.updateMany({ data: { acao: 'X' } }), recusa);
-    assert.equal((await prisma.auditLog.findUnique({ where: { id: recente } }))!.detalhe, null);
+  it('UPDATE falha, mesmo para o dono', async () => {
+    await assert.rejects(dono.auditLog.update({ where: { id: recente }, data: { detalhe: 'x' } }), recusa);
+    await assert.rejects(dono.auditLog.updateMany({ data: { acao: 'X' } }), recusa);
+    assert.equal((await dono.auditLog.findUnique({ where: { id: recente } }))!.detalhe, null);
   });
 
-  it('DELETE pelo Prisma falha, inclusive de registro com mais de 12 meses', async () => {
-    await assert.rejects(prisma.auditLog.delete({ where: { id: recente } }), recusa);
-    await assert.rejects(prisma.auditLog.delete({ where: { id: antigos[0] } }), recusa);
-    await assert.rejects(prisma.auditLog.deleteMany(), recusa);
-    assert.equal(await prisma.auditLog.count({ where: { id: { in: [...antigos, recente] } } }), 3);
+  it('DELETE falha, mesmo para o dono, inclusive de registro com mais de 12 meses', async () => {
+    await assert.rejects(dono.auditLog.delete({ where: { id: recente } }), recusa);
+    await assert.rejects(dono.auditLog.delete({ where: { id: antigos[0] } }), recusa);
+    await assert.rejects(dono.auditLog.deleteMany(), recusa);
+    assert.equal(await dono.auditLog.count({ where: { id: { in: [...antigos, recente] } } }), 3);
   });
 
-  it('TRUNCATE falha', async () => {
-    await assert.rejects(prisma.$executeRawUnsafe('TRUNCATE "AuditLog"'), recusa);
+  it('TRUNCATE falha, mesmo para o dono', async () => {
+    await assert.rejects(dono.$executeRawUnsafe('TRUNCATE "AuditLog"'), recusa);
   });
 
   it('a variável da retenção não libera registro com 12 meses ou menos', async () => {
     await assert.rejects(
-      prisma.$transaction([
-        prisma.$queryRaw`SELECT set_config('baluarte.retencao', 'on', true)`,
-        prisma.$executeRaw`DELETE FROM "AuditLog" WHERE "id" = ${recente}`,
+      dono.$transaction([
+        dono.$queryRaw`SELECT set_config('baluarte.retencao', 'on', true)`,
+        dono.$executeRaw`DELETE FROM "AuditLog" WHERE "id" = ${recente}`,
       ]),
       recusa,
     );
-    assert.ok(await prisma.auditLog.findUnique({ where: { id: recente } }));
+    assert.ok(await dono.auditLog.findUnique({ where: { id: recente } }));
   });
 
   it('a política publica a trava só enquanto ela está ligada', async () => {
     const politica = async () => (await chamar('GET', '/configuracoes/seguranca', { token: colaborador })).body.dados.auditoria;
     assert.deepEqual(await politica(), { registraAcoes: true, logImutavel: true, retencaoMeses: 12 });
     assert.equal((await integridade()).travaNoBanco, true);
-    await prisma.$executeRawUnsafe('ALTER TABLE "AuditLog" DISABLE TRIGGER "AuditLog_somente_insercao"');
+    // So o dono desliga a trava (B38): a app conecta com o papel de aplicacao, que nao pode.
+    await dono.$executeRawUnsafe('ALTER TABLE "AuditLog" DISABLE TRIGGER "AuditLog_somente_insercao"');
     try {
       assert.equal((await politica()).logImutavel, false);
       assert.equal((await integridade()).travaNoBanco, false);
     } finally {
-      await prisma.$executeRawUnsafe('ALTER TABLE "AuditLog" ENABLE TRIGGER "AuditLog_somente_insercao"');
+      await dono.$executeRawUnsafe('ALTER TABLE "AuditLog" ENABLE TRIGGER "AuditLog_somente_insercao"');
     }
     assert.equal((await politica()).logImutavel, true);
   });
@@ -104,7 +110,7 @@ describe('B29 trava: a retenção continua funcionando com a trava ligada', () =
   });
 
   it('fora da função de retenção a exclusão continua recusada', async () => {
-    await assert.rejects(prisma.auditLog.deleteMany({ where: { acao: 'APLICAR_RETENCAO_AUDITORIA' } }), recusa);
+    await assert.rejects(dono.auditLog.deleteMany({ where: { acao: 'APLICAR_RETENCAO_AUDITORIA' } }), recusa);
   });
 });
 

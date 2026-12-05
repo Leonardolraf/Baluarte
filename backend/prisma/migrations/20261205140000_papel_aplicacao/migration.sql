@@ -1,0 +1,12 @@
+-- B38: a API passa a conectar com um papel de aplicacao, distinto do dono das tabelas.
+-- O papel (nome, senha e GRANTs) e do ambiente, nao do schema: quem o cria e o mantem e o
+-- scripts/papel-aplicacao.ts, que o entrypoint roda com a credencial do dono depois do
+-- `migrate deploy`. Esta migration so ajusta o que o schema precisa para funcionar com ele.
+--
+-- O encadeamento do AuditLog vira SECURITY DEFINER: o trigger roda como o dono, entao o papel
+-- de aplicacao nao precisa de permissao na sequence "AuditLog_sequencia_seq". Sem isso, ele
+-- precisaria de USAGE nela e poderia chamar nextval() por fora, abrindo buraco na sequencia da
+-- trilha (que parece registro apagado). Funcao de trigger nao pode ser chamada direto, e o
+-- EXECUTE dela ja esta revogado de PUBLIC/anon/authenticated (DT13). search_path fixo, como
+-- pede o SECURITY DEFINER. A retencao (auditoria_aplicar_retencao) ja nasceu SECURITY DEFINER.
+ALTER FUNCTION auditoria_encadear() SECURITY DEFINER SET search_path = public, pg_temp;

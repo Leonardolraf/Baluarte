@@ -11,12 +11,14 @@
 #                         com senhas aleatórias novas, gravadas em $DATA_DIR/senhas-demo.txt,
 #                         ao lado da chave do JWT: nada de senha fixa na imagem, DT32).
 #  - SEMEAR_PROIBIDO=1 ou NODE_ENV=production com qualquer SEED_*=1: recusa subir (exit 1).
+#  - papel de aplicação (B38): DIRECT_URL é o DONO das tabelas (só migrations e o script do
+#    papel); DATABASE_URL é o papel com que a API conecta, sem ALTER e sem UPDATE/DELETE/TRUNCATE
+#    no AuditLog. Com PAPEL_APLICACAO e sem DATABASE_URL, o entrypoint monta o DATABASE_URL a partir
+#    da DIRECT_URL, com a senha de PAPEL_APLICACAO_SENHA ou gerada no volume ($DATA_DIR/db-app.secret,
+#    como a chave do JWT). Depois do `migrate deploy`, scripts/papel-aplicacao.ts (com o dono) cria o
+#    papel e refaz as permissões. A API sobe sem a credencial do dono no ambiente.
+#    Sem DIRECT_URL, ou com o mesmo usuário nas duas, é o modo antigo de credencial única.
 set -e
-
-case "${DATABASE_URL:-}" in
-  postgres://*|postgresql://*) ;;
-  *) echo "[entrypoint] DATABASE_URL deve apontar para o PostgreSQL (postgresql://...)" >&2; exit 1 ;;
-esac
 
 SEED_CONTRATO="${SEED_CONTRATO:-0}"
 SEED_DEMO="${SEED_DEMO:-0}"
@@ -64,7 +66,40 @@ if [ -z "${JWT_SECRET:-}" ] && [ -f "$DATA_DIR/jwt.secret" ]; then
   export JWT_SECRET
 fi
 
+# B38: credencial do papel de aplicação. A senha é hexadecimal para caber na URL sem escape.
+if [ -n "${PAPEL_APLICACAO:-}" ] && [ -z "${DATABASE_URL:-}" ]; then
+  case "${DIRECT_URL:-}" in
+    postgres://*|postgresql://*) ;;
+    *) echo "[entrypoint] PAPEL_APLICACAO pede a DIRECT_URL do dono das tabelas (postgresql://...)" >&2; exit 1 ;;
+  esac
+  if [ -z "${PAPEL_APLICACAO_SENHA:-}" ]; then
+    if [ ! -f "$DATA_DIR/db-app.secret" ]; then
+      head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$DATA_DIR/db-app.secret"
+      chmod 600 "$DATA_DIR/db-app.secret"
+      echo "[entrypoint] senha do papel $PAPEL_APLICACAO gerada em $DATA_DIR/db-app.secret"
+    fi
+    PAPEL_APLICACAO_SENHA="$(cat "$DATA_DIR/db-app.secret")"
+  fi
+  DATABASE_URL="$(PAPEL_APLICACAO_SENHA="$PAPEL_APLICACAO_SENHA" node -e '
+    const u = new URL(process.env.DIRECT_URL);
+    u.username = process.env.PAPEL_APLICACAO;
+    u.password = process.env.PAPEL_APLICACAO_SENHA;
+    process.stdout.write(u.toString());')"
+  export DATABASE_URL
+fi
+
+case "${DATABASE_URL:-}" in
+  postgres://*|postgresql://*) ;;
+  *) echo "[entrypoint] DATABASE_URL deve apontar para o PostgreSQL (postgresql://...)" >&2; exit 1 ;;
+esac
+# Sem DIRECT_URL, credencial única (o modo de antes do B38): migrations com o próprio DATABASE_URL.
+DIRECT_URL="${DIRECT_URL:-$DATABASE_URL}"
+export DIRECT_URL
+
 npx prisma migrate deploy
+# Cria o papel de aplicação, se faltar, e refaz as permissões dele (também cobre tabela nova de
+# migration nova). Com o mesmo usuário nas duas URLs, só avisa. Falhou, a API não sobe.
+npx tsx scripts/papel-aplicacao.ts
 
 # Seed de contrato: só com SEED_CONTRATO=1 e só uma vez por volume. Se falhar, o set -e
 # derruba a subida e o marcador não é criado (a próxima subida tenta de novo).
@@ -80,4 +115,8 @@ if [ "$SEED_DEMO" = "1" ] && [ ! -f "$MARCADOR" ]; then
   SENHAS_DEMO_ARQUIVO="$DATA_DIR/senhas-demo.txt" npm run --silent seed:demo && touch "$MARCADOR"
 fi
 
+# A API não precisa da credencial do dono: só as migrations e o script acima usam a DIRECT_URL.
+# O Prisma Client só lê a `url` do datasource em tempo de execução.
+DIRECT_URL="$DATABASE_URL"
+unset PAPEL_APLICACAO_SENHA
 exec npx tsx src/server.ts
