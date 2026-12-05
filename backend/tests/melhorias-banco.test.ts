@@ -1,4 +1,4 @@
-// Migrations das Melhorias de 14/10/2026, conferidas no banco: #5 (User.termosAceitosEm, hoje parada) e
+// Migrations das Melhorias de 14/10/2026, conferidas no banco: #5 (User.termosAceitosEm, removida no B40) e
 // #6 (CampaignLinkHit: CHECK de tamanho, cascata, RLS, fechamento DT13 e o expurgo LGPD que
 // anula ip/userAgent sem apagar a abertura). Banco isolado — ver helpers.ts.
 import { after, before, describe, it } from 'node:test';
@@ -26,15 +26,27 @@ async function recusadaPorCheck(escrita: Promise<unknown>, motivo: string) {
   }, motivo);
 }
 
-describe('#5 aposentado: coluna User.termosAceitosEm parada (sem uso no src)', () => {
+describe('#5 aposentado: coluna User.termosAceitosEm removida (B40)', () => {
   // O #5 (termos de uso) foi aposentado em 19/10/2026: o gate passou a ser a ciência do aviso de
-  // monitoramento. A coluna da migration de 14/10 fica no schema, sem uso, até uma migration
-  // posterior a 25/11 a remover (ver CHANGELOG). Aqui só se confere que ela ainda existe, que
-  // nasce nula e que nem o seed de contrato a preenche mais.
-  it('existe, nasce nula e nenhum seed a preenche', async () => {
-    assert.equal(await prisma.user.count({ where: { termosAceitosEm: { not: null } } }), 0);
-    const u = await prisma.user.create({ data: { nome: 'Termos', email: `termos.${Date.now()}@empresa.com`, senhaHash: 'x' } });
-    assert.equal(u.termosAceitosEm, null);
+  // monitoramento (MonitoringAcknowledgement, por versão). A coluna da migration de 14/10 ficou
+  // parada até a migration 20261205160000_remover_termos_aceitos_em (B40) a remover.
+  it('não existe mais na tabela User, e a migration que a cria continua no histórico', async () => {
+    // Catalogo e _prisma_migrations com a credencial do dono (B38): a conferencia e sobre o
+    // esquema, nao sobre o que o papel de aplicacao enxerga.
+    const { prismaDono } = await import('./helpers.js');
+    const dono = await prismaDono();
+    const colunas = await dono.$queryRaw<{ column_name: string }[]>`
+      SELECT column_name FROM information_schema.columns
+      WHERE table_schema = current_schema() AND table_name = 'User'`;
+    const nomes = colunas.map((c) => c.column_name);
+    assert.ok(nomes.includes('sessaoEncerradaEm'), 'controle: a consulta enxerga as colunas da User');
+    assert.ok(!nomes.includes('termosAceitosEm'), 'a coluna termosAceitosEm deveria ter sido removida');
+    const aplicadas = await dono.$queryRaw<{ migration_name: string }[]>`
+      SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL`;
+    await dono.$disconnect();
+    const nomesMig = aplicadas.map((m) => m.migration_name);
+    assert.ok(nomesMig.includes('20261014120000_termos_aceite'));
+    assert.ok(nomesMig.includes('20261205160000_remover_termos_aceitos_em'));
   });
 });
 

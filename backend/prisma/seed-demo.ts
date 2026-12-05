@@ -115,13 +115,11 @@ async function main() {
     // Gate de ciencia: as contas nomeadas ja nascem com a ciencia da VERSAO_AVISO em vigor (so
     // aceitavel por serem contas ficticias de teste/demonstracao, senha fora do repo, nunca em
     // producao; uma pessoa de verdade registra a propria ciencia pela tela). Os colaboradores em
-    // massa recebem a ciencia logo abaixo, por createMany. termosAceitosEm fica como dado morto: o
-    // gate de termos foi SUBSTITUIDO pelo de ciencia, mas a coluna segue no schema (sem drop).
-    const termosAceitosEm = new Date();
+    // massa recebem a ciencia logo abaixo, por createMany.
     for (const u of usuarios)
-      await prisma.user.create({ data: { ...u, senhaHash: await hashDe(u.email), termosAceitosEm, ciencias: { create: { versao: VERSAO_AVISO } } } });
+      await prisma.user.create({ data: { ...u, senhaHash: await hashDe(u.email), ciencias: { create: { versao: VERSAO_AVISO } } } });
     const dadosColabs = [];
-    for (const c of colaboradores) dadosColabs.push({ ...c, senhaHash: await hashDe(c.email), termosAceitosEm });
+    for (const c of colaboradores) dadosColabs.push({ ...c, senhaHash: await hashDe(c.email) });
     await prisma.user.createMany({ data: dadosColabs });
   } catch (e) {
     gravacao.descartar();
