@@ -1128,7 +1128,7 @@ describe('realApi — estações monitoradas (B13)', () => {
       ['dev-ws-02', 'online'],
       ['rh-nb-03', 'offline'],
     ]);
-    expect(list.summary).toEqual({ total: 2, online: 1, offline: 1, offlineAfterSec: 10800 });
+    expect(list.summary).toEqual({ total: 2, online: 1, offline: 1, offlineAfterSec: 10800, findings: null });
   });
 
   it('busca o detalhe em GET /estacoes/:id e propaga o 403 do servidor', async () => {

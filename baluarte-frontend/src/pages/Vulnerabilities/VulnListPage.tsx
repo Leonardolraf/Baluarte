@@ -16,6 +16,7 @@ import { errorMessage } from '@/lib/errors';
 import { VULNERABILITY_REPORT_ROLES } from '@/lib/roles';
 import { SEVERITY_LABEL } from '@/lib/severity';
 import { formatNumber } from '@/lib/format';
+import { ORIGIN_PARAM, originFromParam } from '@/lib/vulnOrigin';
 import { notify } from '@/store/uiStore';
 import {
   Button,
@@ -57,6 +58,12 @@ function SummaryMeta({ summary }: { summary: VulnerabilitySummary }) {
         {plural(summary.total, 'vulnerabilidade', 'vulnerabilidades')} em{' '}
         {plural(summary.assets, 'ativo', 'ativos')}
       </span>
+      {/* DT37: os achados de estação removida não aparecem em nenhuma estação; aqui o total diz quantos são. */}
+      {summary.byOrigin && summary.byOrigin.removedStation > 0 && (
+        <span className="text-sm text-amber-700 dark:text-amber-400" data-testid="removed-station-count">
+          {plural(summary.byOrigin.removedStation, 'de estação removida', 'de estações removidas')}
+        </span>
+      )}
       {SEVERITIES.filter((severity) => summary.bySeverity[severity] > 0).map((severity) => (
         <SeverityBadge
           key={severity}
@@ -234,6 +241,8 @@ export default function VulnListPage() {
     severity: 'all',
     status: 'all',
     query: urlQuery,
+    // DT37: o cartão de estações removidas e o dashboard chegam com `?origem=estacao-removida`.
+    origin: originFromParam(searchParams.get(ORIGIN_PARAM)),
   }));
 
   // Última busca sincronizada entre estado e URL — evita que os dois efeitos abaixo se realimentem.
@@ -271,8 +280,9 @@ export default function VulnListPage() {
       query: debouncedQuery.trim(),
       // Melhoria 16: o ativo escolhido vai para a lista e, abaixo, para o PDF e o Excel.
       assetId: filters.assetId,
+      origin: filters.origin ?? 'all',
     }),
-    [filters.severity, filters.status, debouncedQuery, filters.assetId],
+    [filters.severity, filters.status, debouncedQuery, filters.assetId, filters.origin],
   );
   const filtersKey = JSON.stringify(effectiveFilters);
 
@@ -308,6 +318,7 @@ export default function VulnListPage() {
     status: filters.status ?? 'all',
     query: query.trim(),
     assetId: filters.assetId,
+    origin: filters.origin ?? 'all',
   });
   const nothingToExport = !data || data.summary.total === 0;
 

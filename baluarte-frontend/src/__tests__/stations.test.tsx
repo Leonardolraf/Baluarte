@@ -75,18 +75,62 @@ describe('StationListPage', () => {
     expect(screen.getByText('4 online · 1 offline')).toBeInTheDocument();
     expect(screen.getByText('Contato nos últimos 15 min')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'FIN-NB-07' })).toHaveAttribute('href', '/stations/ws-001');
-    // Recém-inscrita, sem inventário: totais como "—", não como zero.
-    expect(within(rowOf('COM-NB-01')).getAllByText('—')).toHaveLength(2);
+    // Recém-inscrita, sem inventário nem verificação: totais e achados como "—", não como zero (DT37).
+    expect(within(rowOf('COM-NB-01')).getAllByText('—')).toHaveLength(3);
   });
 
   it('mostra o estado vazio quando nenhuma estação se inscreveu', async () => {
     vi.spyOn(mockApi, 'listStations').mockResolvedValue({
       items: [],
-      summary: { total: 0, online: 0, offline: 0, offlineAfterSec: 900 },
+      summary: { total: 0, online: 0, offline: 0, offlineAfterSec: 900, findings: null },
+      removedStations: null,
     });
     renderAt('/stations');
     expect(await screen.findByText('Nenhuma estação inscrita')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('DT37: mostra as estações removidas com a conta que fecha, mesmo sem estação inscrita', async () => {
+    vi.spyOn(mockApi, 'listStations').mockResolvedValue({
+      items: [],
+      summary: {
+        total: 0,
+        online: 0,
+        offline: 0,
+        offlineAfterSec: 900,
+        findings: { stations: { total: 0, open: 0 }, removedStations: { total: 3, open: 1 } },
+      },
+      removedStations: [
+        {
+          name: 'ws-antiga',
+          host: 'ws-antiga.local',
+          removedAt: '2026-12-01T10:00:00.000Z',
+          total: 2,
+          open: 0,
+        },
+        { name: null, host: null, removedAt: null, total: 1, open: 1 },
+      ],
+    });
+    renderAt('/stations');
+    expect(await screen.findByText('Nenhuma estação inscrita')).toBeInTheDocument();
+    const rows = screen.getAllByTestId('removed-station-row');
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]!).getByText('ws-antiga')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Estação sem identificação')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Data não registrada')).toBeInTheDocument();
+    expect(screen.getByTestId('station-findings-reconciliation')).toHaveTextContent(
+      '0 achados de estações inscritas + 3 achados de estações removidas = 3 achados de estação',
+    );
+    expect(screen.getByRole('link', { name: /Ver achados/ })).toHaveAttribute(
+      'href',
+      '/vulnerabilities?origem=estacao-removida',
+    );
+  });
+
+  it('DT37: sem estação removida (ou API anterior), o cartão não aparece', async () => {
+    renderAt('/stations');
+    await screen.findAllByTestId('station-row');
+    expect(screen.queryByText('Estações removidas')).not.toBeInTheDocument();
   });
 
   it('mostra o erro e tenta de novo', async () => {
@@ -230,7 +274,9 @@ describe('mockApi — estações (B13)', () => {
       online: 4,
       offline: 1,
       offlineAfterSec: MOCK_STATION_OFFLINE_AFTER_SEC,
+      findings: { stations: expect.any(Object), removedStations: { total: 0, open: 0 } },
     });
+    expect(list.removedStations).toEqual([]);
     expect(list.items.find((s) => s.id === 'ws-003')?.status).toBe('offline');
     expect(list.items[0]).not.toHaveProperty('software');
     const detail = await mockApi.getStation('ws-001');
@@ -311,13 +357,50 @@ describe('adapters — estações (B13)', () => {
       online: 0,
       offline: 1,
       offlineAfterSec: 900,
+      // DT37: API sem os campos novos → null ("não informado"), nunca zeros.
+      findings: null,
     });
     expect(toStationList([{ ...raw, status: 'Online' }, raw]).summary).toEqual({
       total: 2,
       online: 1,
       offline: 1,
       offlineAfterSec: 0,
+      findings: null,
     });
+    expect(toStationList([raw]).removedStations).toBeNull();
+    expect(toStation(raw)).toMatchObject({ findingsTotal: null, findingsOpen: null });
+  });
+
+  it('DT37: lê os achados por estação, o resumo e as estações removidas', () => {
+    const list = toStationList([{ ...raw, totalAchados: 5, achadosAbertos: 2 }], {
+      total: 1,
+      achados: { estacoes: { total: 5, abertos: 2 }, estacoesRemovidas: { total: 3, abertos: 1 } },
+      estacoesRemovidas: [
+        {
+          nome: 'ws-antiga',
+          host: 'ws-antiga.local',
+          removidaEm: '2026-12-01T10:00:00.000Z',
+          total: 2,
+          abertos: 0,
+        },
+        { nome: null, host: null, removidaEm: null, total: 1, abertos: 1 },
+      ],
+    });
+    expect(list.items[0]).toMatchObject({ findingsTotal: 5, findingsOpen: 2 });
+    expect(list.summary.findings).toEqual({
+      stations: { total: 5, open: 2 },
+      removedStations: { total: 3, open: 1 },
+    });
+    expect(list.removedStations).toEqual([
+      {
+        name: 'ws-antiga',
+        host: 'ws-antiga.local',
+        removedAt: '2026-12-01T10:00:00.000Z',
+        total: 2,
+        open: 0,
+      },
+      { name: null, host: null, removedAt: null, total: 1, open: 1 },
+    ]);
   });
 
   it('mapeia o tipo de ativo "Estação de trabalho"', () => {
@@ -497,7 +580,8 @@ describe('B14 — verificar vulnerabilidades no detalhe da estação', () => {
     expect(detail.verifiedAt).not.toBeNull();
     const list = await mockApi.listStations();
     expect(list.items.find((s) => s.id === 'ws-003')?.verifiedAt).toBe(detail.verifiedAt);
-    expect(list.items[0]).not.toHaveProperty('findingsTotal');
+    // DT37: a lista também traz os achados de cada estação.
+    expect(list.items.find((s) => s.id === 'ws-003')).toMatchObject({ findingsTotal: 4, findingsOpen: 4 });
     expect(await mockApi.verifyStation('ws-004')).toMatchObject({
       newFindings: 0,
       checkedPrograms: 0,

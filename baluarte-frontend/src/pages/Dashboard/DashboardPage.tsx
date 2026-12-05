@@ -476,6 +476,12 @@ export default function DashboardPage() {
       label="Vulnerabilidades abertas"
       value={formatNumber(value)}
       tone={value > 0 ? 'critical' : 'neutral'}
+      // DT37: as de estação removida entram no total sem aparecer em nenhuma estação; o painel diz quantas.
+      hint={
+        data.openByOrigin && data.openByOrigin.removedStation > 0
+          ? `inclui ${formatNumber(data.openByOrigin.removedStation)} de estações removidas`
+          : undefined
+      }
       icon={<BugIcon size={16} />}
       href={manageHref('/vulnerabilities')}
     />

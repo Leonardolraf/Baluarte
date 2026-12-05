@@ -72,6 +72,9 @@ import type {
   UserInput,
   Vulnerability,
   VulnerabilityFilters,
+  VulnerabilityOrigin,
+  OriginCount,
+  RemovedStationFindings,
   VulnerabilityHistoryEntry,
   VulnerabilityListOptions,
   VulnerabilityListResponse,
@@ -543,8 +546,30 @@ function findFilterAsset(assetId: string): { id: string; name: string; host: str
   return station ? { id: station.assetId, name: station.name, host: station.host } : undefined;
 }
 
+/**
+ * DT37: origem do achado, como o servidor classifica. Com a estação removida gravada, "estação
+ * removida"; no ativo de uma estação inscrita, "estação"; senão, varredura de ativo.
+ */
+function mockOrigin(v: Vulnerability): VulnerabilityOrigin {
+  if (v.removedStation) return 'removed_station';
+  return state.stations.some((s) => s.assetId === v.assetId) ? 'station' : 'scanner';
+}
+
+/** Contagem por origem (soma = itens). */
+function countByOrigin(items: Vulnerability[]): OriginCount {
+  const count: OriginCount = { scanner: 0, station: 0, removedStation: 0 };
+  for (const v of items) {
+    const o = mockOrigin(v);
+    if (o === 'removed_station') count.removedStation += 1;
+    else count[o] += 1;
+  }
+  return count;
+}
+
 function filterVulnerabilities(filters: VulnerabilityFilters): Vulnerability[] {
   let items = [...state.vulnerabilities];
+  if (filters.origin && filters.origin !== 'all')
+    items = items.filter((v) => mockOrigin(v) === filters.origin);
   // Como o servidor: ativo que não existe é 404, nunca uma lista vazia ("ativo sem achados").
   const assetId = filters.assetId?.trim();
   if (assetId) {
@@ -1295,6 +1320,7 @@ export const mockApi: BaluarteApi = {
             : null,
         },
         severityDistribution: manager ? severityDistribution : null,
+        openByOrigin: manager ? countByOrigin(open) : null,
         recentFindings: manager ? byDate(open, 'detectedAt').slice(0, 5).map(digest) : [],
         topRiskAssets: manager ? topRiskAssets() : [],
         recentCampaigns: manager ? byDate(campaigns, 'createdAt').slice(0, 4) : [],
@@ -1489,6 +1515,7 @@ export const mockApi: BaluarteApi = {
           bySeverity,
           byStatus,
           assets: new Set(items.map((v) => v.assetId)).size,
+          byOrigin: countByOrigin(items),
         },
         page,
         pageSize,
@@ -2278,13 +2305,30 @@ export const mockApi: BaluarteApi = {
           delete view.software;
           delete view.ports;
           delete view.offlineAfterSec;
-          delete view.findingsTotal;
-          delete view.findingsOpen;
           delete view.threats;
           delete view.threatsTotal;
           return view as Station;
         });
       const online = items.filter((s) => s.status === 'online').length;
+      // DT37: os achados de estação removida, agrupados pela estação gravada na exclusão.
+      const groups = new Map<string, RemovedStationFindings>();
+      for (const v of state.vulnerabilities) {
+        if (!v.removedStation) continue;
+        const key = `${v.removedStation.name}\u0001${v.removedStation.host ?? ''}`;
+        const g = groups.get(key) ?? {
+          name: v.removedStation.name,
+          host: v.removedStation.host,
+          removedAt: v.removedStation.removedAt,
+          total: 0,
+          open: 0,
+        };
+        g.total += 1;
+        if (isOpen(v)) g.open += 1;
+        groups.set(key, g);
+      }
+      const removedStations = [...groups.values()];
+      const sum = (list: Array<{ total: number; open: number }>) =>
+        list.reduce((t, i) => ({ total: t.total + i.total, open: t.open + i.open }), { total: 0, open: 0 });
       return {
         items,
         summary: {
@@ -2292,7 +2336,12 @@ export const mockApi: BaluarteApi = {
           online,
           offline: items.length - online,
           offlineAfterSec: MOCK_STATION_OFFLINE_AFTER_SEC,
+          findings: {
+            stations: sum(items.map((s) => ({ total: s.findingsTotal ?? 0, open: s.findingsOpen ?? 0 }))),
+            removedStations: sum(removedStations),
+          },
         },
+        removedStations,
       };
     });
   },

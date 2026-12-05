@@ -11,7 +11,7 @@ import { toCampaign, type BackendCampaign } from '@/services/adapters';
 // Tabelas de vulnerabilidades e de campanhas: ordenação por coluna, filtros
 // controlados pela página, linhas clicáveis, estado vazio e esqueleto de carga.
 
-const NO_VULN_FILTERS: VulnerabilityFilters = { severity: 'all', status: 'all', query: '' };
+const NO_VULN_FILTERS: VulnerabilityFilters = { severity: 'all', status: 'all', query: '', origin: 'all' };
 const NO_CAMPAIGN_FILTERS: CampaignFilters = { status: 'all', from: '', to: '', query: '' };
 
 function DetailProbe({ prefix }: { prefix: string }) {

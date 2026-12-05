@@ -2,6 +2,34 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — Achados de estação removida com lugar e conta que fecha (DT37)
+
+`Finding.workstationId` usa `onDelete: SetNull`: quando uma estação era apagada (só por SQL; a API
+não apaga estação), os achados dela ficavam com `workstationId` NULL e sem nada que dissesse de
+onde vieram. Sumiam das visões por estação e continuavam nas contagens globais (17 na produção em
+20/10/2026): o total não batia com nada que desse para abrir. Nada é apagado; os órfãos ganham lugar.
+- **Banco:** migration `20261205150000_achado_estacao_removida`, só aditiva: `estacaoRemovidaNome`,
+  `estacaoRemovidaHost` e `estacaoRemovidaEm` no `Finding`, com CHECK (só em achado sem estação).
+  O trigger `estacao_antes_de_remover` recusa a exclusão da estação com achado em aberto e, sem ele,
+  grava nome, host e instante e solta o vínculo. Os órfãos existentes recebem nome e host do ativo
+  da varredura que os gerou, sem data (ninguém registrou quando a estação saiu).
+- **Por que recusar com achado aberto:** apagar a máquina não corrige a vulnerabilidade, e um achado
+  aberto sem estação infla o risco sem dono (nunca apagar em silêncio, como no PR #36). Resolvido ou
+  risco aceito não seguram a exclusão.
+- **API:** filtro `origem` (`scanner`, `estacao`, `estacao-removida`) na lista, no PDF e no Excel;
+  `resumo.porOrigem` na lista; `vulnerabilidadesPorOrigem` no dashboard (abertas; `null` para o
+  Colaborador); `estacaoRemovida` no achado; `totalAchados`/`achadosAbertos` por estação e
+  `resumo.achados` e `resumo.estacoesRemovidas` em `GET /estacoes`.
+- **Frontend:** coluna "Achados abertos" e cartão "Estações removidas" em `/stations`; filtro
+  "Origem" e marca "Estação removida" em `/vulnerabilities` (também por `?origem=`); o KPI de
+  abertas do dashboard diz quantas vêm de estações removidas. API anterior ao DT37 (a VM ainda roda
+  `a7ee5f4`): os campos novos ficam `null` e a tela não mostra zeros inventados.
+- **Testes:** `backend/tests/estacao-removida.test.ts` (8: recusa com achado aberto, carimbo na
+  exclusão, CHECK, órfão antigo visível, global = varredura + estações + removidas na lista, em
+  `GET /estacoes` e no dashboard, RBAC e 400 `ORIGEM_INVALIDA`); Vitest `vulnOrigin.test.tsx` (9) e
+  casos novos em `stations.test.tsx`; Playwright mock com a coluna e o filtro por URL.
+
+
 ## 2026-12-05 — Varredura web real com OWASP ZAP e Nuclei (W01)
 
 Modo **real** da varredura, ao lado da simulada (decisão de 02/10/2026) e **desligado por omissão**.

@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom';
-import type { Station, StationListResponse } from '@/types';
+import type { RemovedStationFindings, Station, StationListResponse } from '@/types';
 import { api } from '@/services/api';
 import { useAsync } from '@/hooks/useAsync';
 import { useAuth } from '@/contexts/AuthContext';
 import { ROUTE_ROLES } from '@/lib/roles';
 import { formatDateTime, formatNumber, formatRelative } from '@/lib/format';
 import { formatWindow, STATION_STATUS_CLASS, STATION_STATUS_DOT, STATION_STATUS_LABEL } from '@/lib/stations';
+import { originHref } from '@/lib/vulnOrigin';
 import {
   Button,
   Card,
@@ -69,9 +70,102 @@ function StationRows({ items }: { items: Station[] }) {
           <Td align="right" className="tabular-nums">
             {station.inventoryAt ? formatNumber(station.portCount) : '—'}
           </Td>
+          <Td align="right" className="tabular-nums" data-testid="station-open-findings">
+            {/* DT37: nunca verificada (ou API sem o dado) é "—": zero diria "sem vulnerabilidade". */}
+            {station.verifiedAt && station.findingsOpen !== null ? (
+              <Link
+                to={`/vulnerabilities?q=${encodeURIComponent(station.host)}`}
+                className="underline-offset-4 hover:underline"
+                aria-label={`${formatNumber(station.findingsOpen)} achados em aberto em ${station.name}`}
+              >
+                {formatNumber(station.findingsOpen)}
+              </Link>
+            ) : (
+              '—'
+            )}
+          </Td>
         </Tr>
       ))}
     </TBody>
+  );
+}
+
+function plural(count: number, singular: string, pluralForm: string): string {
+  return `${formatNumber(count)} ${count === 1 ? singular : pluralForm}`;
+}
+
+/**
+ * DT37: estações removidas que deixaram achados. Esses achados não aparecem em nenhuma estação
+ * inscrita, mas entram nos totais de vulnerabilidades; aqui eles ganham um lugar e um link.
+ */
+function RemovedStationsCard({
+  groups,
+  findings,
+}: {
+  groups: RemovedStationFindings[];
+  findings: StationListResponse['summary']['findings'];
+}) {
+  return (
+    <Card
+      title="Estações removidas"
+      subtitle="Achados de estações que saíram do monitoramento; continuam nos totais de vulnerabilidades"
+      href={originHref('removed_station')}
+      hrefLabel="Ver achados"
+      flush
+      footer={
+        findings ? (
+          <p
+            className="text-xs text-slate-500 dark:text-slate-400"
+            data-testid="station-findings-reconciliation"
+          >
+            {plural(findings.stations.total, 'achado', 'achados')} de estações inscritas +{' '}
+            {plural(findings.removedStations.total, 'achado', 'achados')} de estações removidas ={' '}
+            <span className="font-semibold tabular-nums text-ink dark:text-white">
+              {plural(findings.stations.total + findings.removedStations.total, 'achado', 'achados')} de
+              estação
+            </span>
+          </p>
+        ) : undefined
+      }
+    >
+      <div className="overflow-x-auto">
+        <Table>
+          <THead>
+            <tr>
+              <Th>Estação</Th>
+              <Th>Removida em</Th>
+              <Th align="right">Achados</Th>
+              <Th align="right">Em aberto</Th>
+            </tr>
+          </THead>
+          <TBody>
+            {groups.map((g) => (
+              <Tr key={`${g.name ?? ''}|${g.host ?? ''}`} data-testid="removed-station-row">
+                <Td>
+                  <div className="font-medium text-ink dark:text-white">
+                    {g.name ?? 'Estação sem identificação'}
+                  </div>
+                  <div className="font-mono text-xs text-slate-500 dark:text-slate-400">{g.host ?? '—'}</div>
+                </Td>
+                <Td className="whitespace-nowrap text-slate-500 dark:text-slate-400">
+                  {g.removedAt ? (
+                    <time dateTime={g.removedAt}>{formatDateTime(g.removedAt)}</time>
+                  ) : (
+                    'Data não registrada'
+                  )}
+                </Td>
+                <Td align="right" className="tabular-nums">
+                  {formatNumber(g.total)}
+                </Td>
+                <Td align="right" className="tabular-nums">
+                  {formatNumber(g.open)}
+                </Td>
+              </Tr>
+            ))}
+          </TBody>
+        </Table>
+      </div>
+    </Card>
   );
 }
 
@@ -87,6 +181,11 @@ export default function StationListPage() {
   const canEnroll = hasRole(...ROUTE_ROLES.stationEnrollment);
   const items = data?.items ?? [];
   const summary = data?.summary;
+  const removed = data?.removedStations ?? [];
+  const removedCard =
+    removed.length > 0 && summary ? (
+      <RemovedStationsCard groups={removed} findings={summary.findings} />
+    ) : null;
 
   return (
     <div className="space-y-6">
@@ -131,15 +230,19 @@ export default function StationListPage() {
       ) : !data || !summary ? (
         <LoadingSpinner label="Carregando estações…" />
       ) : items.length === 0 ? (
-        <EmptyState
-          icon={<MonitorIcon size={28} />}
-          title="Nenhuma estação inscrita"
-          description={
-            canEnroll
-              ? 'Gere um código em “Vincular estação” e use-o no instalador do agente: a estação aparece aqui depois da inscrição.'
-              : 'Instale o agente na estação: ela aparece aqui depois da inscrição.'
-          }
-        />
+        <>
+          <EmptyState
+            icon={<MonitorIcon size={28} />}
+            title="Nenhuma estação inscrita"
+            description={
+              canEnroll
+                ? 'Gere um código em “Vincular estação” e use-o no instalador do agente: a estação aparece aqui depois da inscrição.'
+                : 'Instale o agente na estação: ela aparece aqui depois da inscrição.'
+            }
+          />
+          {/* DT37: sem estação inscrita, os achados das removidas ainda existem e contam. */}
+          {removedCard}
+        </>
       ) : (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -172,12 +275,15 @@ export default function StationListPage() {
                     <Th>Último contato</Th>
                     <Th align="right">Programas</Th>
                     <Th align="right">Portas</Th>
+                    <Th align="right">Achados abertos</Th>
                   </tr>
                 </THead>
                 <StationRows items={items} />
               </Table>
             </div>
           </Card>
+
+          {removedCard}
         </>
       )}
     </div>

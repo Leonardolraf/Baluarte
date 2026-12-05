@@ -72,3 +72,32 @@ test.describe('Estações monitoradas', () => {
     }
   });
 });
+
+// DT37 — achados de estação removida: a lista de estações mostra os achados abertos de cada uma
+// e a lista de vulnerabilidades filtra pela origem (vinda da URL ou do seletor).
+test.describe('Origem dos achados (DT37)', () => {
+  test.beforeEach(async ({ page }) => {
+    await clearSession(page);
+  });
+
+  test('estações têm a coluna de achados abertos e, sem estação removida, nenhum cartão extra', async ({
+    page,
+  }) => {
+    await login(page, 'analyst');
+    await page.goto('/stations');
+    await expect(page.getByRole('columnheader', { name: 'Achados abertos' })).toBeVisible();
+    await expect(page.getByTestId('station-open-findings')).toHaveCount(5);
+    await expect(page.getByText('Estações removidas')).toHaveCount(0);
+  });
+
+  test('a lista chega filtrada por ?origem=estacao-removida e volta a "Todas"', async ({ page }) => {
+    await login(page, 'analyst');
+    await page.goto('/vulnerabilities?origem=estacao-removida');
+    const origem = page.getByLabel('Origem');
+    await expect(origem).toHaveValue('removed_station');
+    // O modo mock não tem estação removida: a lista vem vazia, com o filtro à vista.
+    await expect(page.getByTestId('vuln-row')).toHaveCount(0);
+    await origem.selectOption('all');
+    await expect(page.getByTestId('vuln-row').first()).toBeVisible();
+  });
+});

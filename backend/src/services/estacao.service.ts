@@ -40,19 +40,56 @@ function mapBase(e: EstacaoBase, janelaS: number, agora: number) {
   };
 }
 
-/** Lista com o total de online e offline no resumo. */
+/**
+ * Lista com o total de online e offline no resumo. DT37: cada estacao traz os achados dela (total e
+ * abertos), e o resumo traz `achados` (a soma das estacoes inscritas e a dos achados de estacao
+ * removida) e `estacoesRemovidas` (os achados orfaos agrupados pela estacao de onde vieram, com
+ * nome e host gravados na exclusao). Assim a soma por estacao mais os de estacao removida bate com
+ * os achados de estacao que entram no total global, e nenhum achado conta sem ter onde ser aberto.
+ */
 export async function listar() {
   const janelaS = janelaOfflineS();
   const agora = Date.now();
-  const lista = (await repo.listar()).map((e) => ({
-    ...mapBase(e, janelaS, agora),
-    totalProgramas: e._count.programas,
-    totalPortas: e._count.portas,
-    // W02: arquivos maliciosos presentes na ultima coleta das pastas de risco.
-    ameacasAtivas: e._count.ameacas,
-  }));
+  const [estacoes, porEstacao, removidas] = await Promise.all([
+    repo.listar(),
+    repo.achadosPorEstacao(),
+    repo.achadosDeEstacoesRemovidas(),
+  ]);
+  const lista = estacoes.map((e) => {
+    const achados = porEstacao.get(e.id) ?? { total: 0, abertos: 0 };
+    return {
+      ...mapBase(e, janelaS, agora),
+      totalProgramas: e._count.programas,
+      totalPortas: e._count.portas,
+      // W02: arquivos maliciosos presentes na ultima coleta das pastas de risco.
+      ameacasAtivas: e._count.ameacas,
+      totalAchados: achados.total,
+      achadosAbertos: achados.abertos,
+    };
+  });
   const online = lista.filter((e) => e.status === 'Online').length;
-  return { lista, resumo: { total: lista.length, online, offline: lista.length - online, janelaOfflineS: janelaS } };
+  const soma = (itens: { total: number; abertos: number }[]) =>
+    itens.reduce((t, i) => ({ total: t.total + i.total, abertos: t.abertos + i.abertos }), { total: 0, abertos: 0 });
+  // Mais recente primeiro; os sem data (anteriores ao DT37) por ultimo, pelo nome.
+  const estacoesRemovidas = [...removidas].sort(
+    (a, b) =>
+      (b.removidaEm?.getTime() ?? -Infinity) - (a.removidaEm?.getTime() ?? -Infinity) ||
+      (a.nome ?? '').localeCompare(b.nome ?? '', 'pt-BR'),
+  );
+  return {
+    lista,
+    resumo: {
+      total: lista.length,
+      online,
+      offline: lista.length - online,
+      janelaOfflineS: janelaS,
+      achados: {
+        estacoes: soma(lista.map((e) => ({ total: e.totalAchados, abertos: e.achadosAbertos }))),
+        estacoesRemovidas: soma(removidas),
+      },
+      estacoesRemovidas,
+    },
+  };
 }
 
 function mapDetalhe(

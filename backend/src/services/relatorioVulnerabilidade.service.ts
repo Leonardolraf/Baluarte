@@ -6,6 +6,7 @@ import {
   type Contagem,
   type FiltrosVulnerabilidade,
   type FindingComScan,
+  type OrigemAchado,
   type RelatorioVulnerabilidades,
 } from '../models/vulnerabilidade.model.js';
 
@@ -81,13 +82,22 @@ export function montarRelatorio(
   };
 }
 
+/** Origem do achado (DT37) em texto, no cabecalho do relatorio e na auditoria. */
+const ROTULO_ORIGEM: Record<OrigemAchado, string> = {
+  scanner: 'varredura de ativo',
+  estacao: 'estação inscrita',
+  'estacao-removida': 'estação removida',
+};
+
 /**
  * Filtros em texto, para o cabecalho do relatorio e o detalhe da auditoria. O ativo so aparece
  * quando o filtro `ativoId` veio, pelo nome e host (dizem mais que o id). Com `comId` (auditoria),
  * o id vai entre colchetes, para o registro apontar o ativo mesmo se ele for renomeado depois.
  */
 export function descreverFiltros(f: FiltrosVulnerabilidade, ativo: AtivoFiltrado | null = null, comId = false): string {
-  const base = `severidade: ${f.severidade ?? 'todas'}; status: ${f.status ?? 'todos'}; busca: ${f.q ? `"${f.q}"` : 'nenhuma'}`;
+  const filtros = `severidade: ${f.severidade ?? 'todas'}; status: ${f.status ?? 'todos'}; busca: ${f.q ? `"${f.q}"` : 'nenhuma'}`;
+  // DT37: a origem so aparece quando o filtro veio (os relatorios sem ela continuam iguais).
+  const base = f.origem ? `${filtros}; origem: ${ROTULO_ORIGEM[f.origem]}` : filtros;
   return ativo ? `${base}; ativo: ${ativo.nome} (${ativo.host})${comId ? ` [${ativo.id}]` : ''}` : base;
 }
 

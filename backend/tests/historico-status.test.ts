@@ -229,7 +229,7 @@ describe('a lista e o PDF continuam iguais', () => {
     const item = listaDepois.body.dados[0] as Record<string, unknown>;
     assert.deepEqual(Object.keys(item).sort(), [
       'ativo', 'ativoNome', 'baseVulnerabilidade', 'categoria', 'cve', 'cvss', 'cvssVetor', 'cwe', 'descricao',
-      'detectadoEm', 'evidencia', 'id', 'programa', 'programaVersao', 'remediacao', 'severidade', 'status',
+      'detectadoEm', 'estacaoRemovida', 'evidencia', 'id', 'programa', 'programaVersao', 'remediacao', 'severidade', 'status',
     ]);
     const pdfDepois = await baixar('/vulnerabilidades/relatorio.pdf?q=10.26.0.1', analista);
     assert.equal(textoEstavel(pdfDepois.corpo), textoEstavel(pdfAntes.corpo));
