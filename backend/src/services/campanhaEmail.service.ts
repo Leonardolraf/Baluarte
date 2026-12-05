@@ -9,10 +9,12 @@ import { ISCAS, TEMPLATE_PADRAO_ISCA, type Isca } from './iscas.data.js';
 //    producao sem SMTP;
 //  - so texto: sem anexo, sem HTML (logo, sem pixel de abertura), sem formulario e sem
 //    pedido de senha;
-//  - os dois links apontam para o proprio frontend da plataforma (nenhum link externo):
-//    /t/<token> abre o treinamento (registra o clique) e /t/<token>/reportar registra o
-//    reporte. O token e o mesmo; no banco fica so o hash (CampaignEvent.tokenHash);
-//  - o rodape identifica a mensagem como simulacao da plataforma Baluarte.
+//  - os dois links apontam para o proprio frontend da plataforma (nenhum link externo): o CTA da
+//    isca leva a /t/<token>/acesso (a pagina de login falsa, #7) e o rodape a /t/<token>/reportar
+//    (reporte). O token e o mesmo; no banco fica so o hash (CampaignEvent.tokenHash);
+//  - o rodape identifica a mensagem como simulacao da plataforma Baluarte e deixa claro que nada
+//    do que a pessoa digitar na pagina e coletado ou guardado (a pagina falsa #7 registra so o
+//    evento da submissao, nunca a senha).
 
 export type { DestinatarioCampanha };
 
@@ -32,22 +34,28 @@ export function selecionarIsca(template: string, token: string): Isca {
   return iscas[indiceEstavel(token, iscas.length)];
 }
 
-/** Links do e-mail para um token: treinamento (clique) e reporte. */
-export function linksCampanha(token: string): { treinamento: string; reportar: string } {
+/**
+ * Links do e-mail para um token, todos no proprio frontend: `treinamento` (/t/<token>, o
+ * treinamento pos-clique), `acesso` (/t/<token>/acesso, a pagina de login falsa do #7, para onde
+ * a isca leva) e `reportar` (/t/<token>/reportar, o reporte do rodape).
+ */
+export function linksCampanha(token: string): { treinamento: string; acesso: string; reportar: string } {
   const base = `${urlFrontend()}/t/${token}`;
-  return { treinamento: base, reportar: `${base}/reportar` };
+  return { treinamento: base, acesso: `${base}/acesso`, reportar: `${base}/reportar` };
 }
 
 /** Monta o e-mail simulado de um destinatario, pelo template da campanha. */
 export function mensagemCampanha(template: string, destinatario: DestinatarioCampanha): Email {
   const isca = selecionarIsca(template, destinatario.token);
-  const { treinamento, reportar } = linksCampanha(destinatario.token);
+  const { acesso, reportar } = linksCampanha(destinatario.token);
+  // O CTA da isca leva a pessoa a pagina de login falsa (#7): e la que o percurso ganha valor
+  // (cair na pagina, submeter, cair na ficha do treinamento). A pagina nunca guarda a senha.
   const texto =
-    isca.corpo(destinatario.nome, treinamento) +
+    isca.corpo(destinatario.nome, acesso) +
     '\n\n---\n' +
     'SIMULAÇÃO DE PHISHING — treinamento interno de conscientização da plataforma Baluarte, ' +
-    'enviado pela equipe de segurança da sua empresa. Nenhuma senha ou dado pessoal é pedido ' +
-    'ou coletado.\n' +
+    'enviado pela equipe de segurança da sua empresa. Nada do que você digitar na página é ' +
+    'coletado ou guardado.\n' +
     `Achou este e-mail suspeito? Reporte aqui: ${reportar}`;
   return { para: destinatario.email, assunto: isca.assunto, texto };
 }

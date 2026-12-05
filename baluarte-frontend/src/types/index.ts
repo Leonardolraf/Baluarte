@@ -535,6 +535,15 @@ export interface PhishingReportResult {
   reportedAt: string;
 }
 
+/**
+ * Resultado de submeter o formulário de login falso (#7). Só o EVENTO: nenhum valor dos campos
+ * (nunca a senha) é enviado ao servidor nem volta aqui.
+ */
+export interface PhishingSubmitResult {
+  submitted: true;
+  submittedAt: string;
+}
+
 export interface TrainingSection {
   heading: string;
   body: string;

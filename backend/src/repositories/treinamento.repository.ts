@@ -31,6 +31,16 @@ export async function dataDoReporte(id: string) {
   return (await prisma.campaignEvent.findUniqueOrThrow({ where: { id } })).reportouEm;
 }
 
+/** Grava a submissao so se ainda nao havia (submissoes simultaneas nao registram duas vezes). */
+export async function marcarSubmissao(id: string, agora: Date): Promise<boolean> {
+  const { count } = await prisma.campaignEvent.updateMany({ where: { id, submeteuEm: null }, data: { submeteuEm: agora } });
+  return count === 1;
+}
+
+export async function dataDaSubmissao(id: string) {
+  return (await prisma.campaignEvent.findUniqueOrThrow({ where: { id } })).submeteuEm;
+}
+
 /** Totais e conclusoes nominais de todas as campanhas (tela de treinamentos). */
 export function consolidado() {
   return Promise.all([

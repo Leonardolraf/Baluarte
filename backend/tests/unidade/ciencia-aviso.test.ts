@@ -42,6 +42,7 @@ const PUBLICAS = [
   'GET /treinamentos/link/:token',
   'POST /treinamentos/link/:token/concluir',
   'POST /treinamentos/link/:token/reportar',
+  'POST /treinamentos/link/:token/submeter',
   'POST /agentes/osquery/enroll',
   'POST /agentes/osquery/config',
   'POST /agentes/osquery/logger',

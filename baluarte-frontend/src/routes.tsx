@@ -27,6 +27,7 @@ const CampaignFormPage = lazy(() => import('@/pages/Campaigns/CampaignFormPage')
 const CampaignDetailPage = lazy(() => import('@/pages/Campaigns/CampaignDetailPage'));
 const TrainingPage = lazy(() => import('@/pages/Training/TrainingPage'));
 const ReportPhishingPage = lazy(() => import('@/pages/Training/ReportPhishingPage'));
+const FakeLoginPage = lazy(() => import('@/pages/Training/FakeLoginPage'));
 const TrainedCollaboratorsPage = lazy(() => import('@/pages/Training/TrainedCollaboratorsPage'));
 const UserManagementPage = lazy(() => import('@/pages/Users/UserManagementPage'));
 const UserFormPage = lazy(() => import('@/pages/Users/UserFormPage'));
@@ -65,7 +66,7 @@ function NotFound() {
 /**
  * Hierarquia de rotas.
  *  - Públicas: /login, /reset-password, /definir-senha, /about, a área de aulas (/aulas, #12),
- *    /t/:token e /t/:token/reportar (links do e-mail simulado da campanha)
+ *    /t/:token, /t/:token/acesso (login falso, #7) e /t/:token/reportar (links do e-mail simulado)
  *  - Protegidas (qualquer perfil): /dashboard, /files, /training/:id, /settings, /monitoring
  *  - Admin + Analista: /vulnerabilities[/:id], /assets[/new], /scans, /alerts, /stations[/:id], /trainings,
  *    /campaigns[/new|/:id]
@@ -102,6 +103,7 @@ export const routes: RouteObject[] = [
       // Links do e-mail simulado da campanha (token aleatório por destinatário, sem login):
       // abrir o treinamento (registra o clique) e reportar o e-mail suspeito.
       { path: '/t/:token', element: page(<TrainingPage viaLink />) },
+      { path: '/t/:token/acesso', element: page(<FakeLoginPage />) },
       { path: '/t/:token/reportar', element: page(<ReportPhishingPage />) },
     ],
   },

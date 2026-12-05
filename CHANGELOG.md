@@ -2,6 +2,41 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — Captura de credenciais real e responsável (#7)
+
+- **Princípio inegociável, que define todo o desenho: registra-se o EVENTO da submissão, nunca a
+  senha.** A senha digitada na página falsa não é transmitida, nem logada, nem guardada — de
+  preferência nem sai do navegador. Ao servidor vai só o sinal de que a pessoa submeteu. Isso
+  mantém a afirmação da landing page ("nada do que a pessoa digita na página falsa é guardado"), a
+  LGPD e o selo de auditoria do produto. Uma página que harvesta senhas seria um vazamento, não um
+  recurso.
+- **Página de login falsa pública** (`/t/<token>/acesso`, `baluarte-frontend`): alcançada pelo CTA
+  do e-mail da campanha, parece uma tela de login real. No "entrar", o JavaScript chama o endpoint
+  enviando **apenas o token**; o e-mail e a senha ficam no estado do componente e são descartados.
+  Logo em seguida a pessoa cai no treinamento (`/t/<token>`) com o aviso "você acabou de enviar
+  seus dados em uma página falsa".
+- **Endpoint público e idempotente** `POST /treinamentos/link/:token/submeter` (token só como
+  hash, no estilo do `/reportar`): o controller **ignora o corpo da requisição**; o service
+  registra o clique se ainda não houver (submeter implica clicar: o funil nunca mostra
+  "submeteram" acima de "clicados"), grava `CampaignEvent.submeteuEm` uma vez por pessoa e audita
+  `SUBMETER_CREDENCIAL_PHISHING`. **Sem migration:** a coluna `submeteuEm` já existia (antes só
+  vinha de seed). Nenhum campo de senha em lugar nenhum do schema.
+- **E-mail da campanha:** o link da isca ("acesse sua conta") passa a apontar para
+  `/t/<token>/acesso` (antes ia direto ao treinamento). Sem isso, "submeteram" nunca seria um
+  passo real do funil. O rodapé de simulação continua, com a frase ajustada para "nada do que você
+  digitar na página é coletado ou guardado".
+- **Funil real:** `funilDe`/`riscoHumano` já liam `submeteuEm`; a métrica "Submeteram credenciais"
+  da tela da campanha passa a refletir submissões reais.
+- **Testes:** integração (`tests/submissao-credencial.test.ts`: idempotência, um por pessoa,
+  clique implícito, auditoria, funil, 404 de token alheio, GET não registra); **pentest**
+  (`tests/seguranca/submissao-nao-vaza-senha.test.ts`: a senha mandada no corpo não aparece na
+  resposta, no console, nem em `CampaignEvent`/`CampaignLinkHit`/`AuditLog`, e o `CampaignEvent`
+  não tem coluna de senha); Vitest (`phishingLink.test.tsx`: a página envia só o token, nunca a
+  senha, e cai no treinamento com o aviso) e Playwright mock (`e2e/login-falso.spec.ts`).
+- **Para o release na VM:** nada de coluna nova nem migration. Para o teste do Leo com um
+  destinatário externo real, o endereço entra um a um no `DOMINIO_INTERNO` do `.env` da VM (padrão
+  do DT19), nunca o provedor inteiro.
+
 ## 2026-12-05 — Aviso de monitoramento do W02 publicado (versão `2026-12-05`)
 
 - **Aprovação:** o Leo autorizou a publicação em 05/12/2026 ("pode fazer tudo isso", respondendo

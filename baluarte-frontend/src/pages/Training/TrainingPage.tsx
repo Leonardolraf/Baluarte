@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import type { Training, TrainingSection } from '@/types';
 import { FEATURES, api } from '@/services/api';
 import { useAsync } from '@/hooks/useAsync';
@@ -85,6 +85,9 @@ function BulletList({
  */
 export default function TrainingPage({ viaLink = false }: { viaLink?: boolean }) {
   const { id, token } = useParams<{ id: string; token: string }>();
+  const location = useLocation();
+  // #7: chegou aqui logo depois de submeter o login falso (FakeLoginPage navega com este estado).
+  const acabouDeSubmeter = viaLink && (location.state as { submetido?: boolean } | null)?.submetido === true;
   const trainingId = (viaLink ? token : id) ?? '';
   const { hasRole } = useAuth();
   const {
@@ -148,6 +151,25 @@ export default function TrainingPage({ viaLink = false }: { viaLink?: boolean })
 
   return (
     <div className={viaLink ? 'mx-auto w-full max-w-6xl px-4 py-8 sm:px-6' : undefined}>
+      {acabouDeSubmeter && (
+        <div
+          role="alert"
+          className={cn(
+            'mb-6 flex items-start gap-3 rounded-lg px-4 py-3 text-sm ring-1 ring-inset',
+            SEVERITY_BADGE_CLASS.high,
+          )}
+        >
+          <AlertTriangleIcon size={18} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-medium">Isto era uma simulação de phishing.</p>
+            <p className="mt-0.5">
+              Você acabou de enviar seus dados em uma página falsa. Em um ataque real, suas
+              credenciais teriam sido roubadas agora. Nada do que você digitou foi guardado — use
+              o treinamento abaixo para reconhecer o próximo golpe.
+            </p>
+          </div>
+        </div>
+      )}
       <PageHeader
         breadcrumbs={
           viaLink ? undefined : [{ label: 'Dashboard', to: '/dashboard' }, { label: 'Treinamento' }]

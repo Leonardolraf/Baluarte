@@ -50,6 +50,7 @@ import type {
   MonitoringNotice,
   NotificationPreferences,
   PhishingReportResult,
+  PhishingSubmitResult,
   RBACRole,
   RiskTrendPoint,
   ScanConfig,
@@ -2115,6 +2116,22 @@ export const mockApi: BaluarteApi = {
         recipient.sentAt = recipient.sentAt ?? recipient.reportedAt;
       }
       return { reported: true as const, reportedAt: recipient.reportedAt };
+    });
+  },
+
+  // #7: submissão na página de login falsa. Só o evento é registrado; a senha nunca sai do
+  // navegador (este método não recebe nem envia valor de campo). Submeter implica ter clicado.
+  async submitPhishingCredentials(token: string): Promise<PhishingSubmitResult> {
+    return simulate(() => {
+      const recipient = recipientByLink(token);
+      const now = nowIso();
+      if (!recipient.clickedAt) {
+        recipient.clickedAt = now;
+        recipient.openedAt = recipient.openedAt ?? now;
+        recipient.sentAt = recipient.sentAt ?? now;
+      }
+      recipient.submittedAt = recipient.submittedAt ?? now;
+      return { submitted: true as const, submittedAt: recipient.submittedAt };
     });
   },
 

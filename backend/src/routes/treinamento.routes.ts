@@ -16,4 +16,7 @@ export function rotasTreinamento(r: Router) {
   r.get('/treinamentos/link/:token', wrap(treinamentoController.abrirPeloLink));
   r.post('/treinamentos/link/:token/concluir', wrap(treinamentoController.concluirPeloLink));
   r.post('/treinamentos/link/:token/reportar', wrap(treinamentoController.reportar));
+  // #7: submissao na pagina de login falsa. So o EVENTO da submissao e registrado; a senha
+  // digitada nunca chega ao servidor (o controller nem le o corpo da requisicao).
+  r.post('/treinamentos/link/:token/submeter', wrap(treinamentoController.submeterPeloLink));
 }
