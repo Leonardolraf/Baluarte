@@ -333,11 +333,28 @@ Leitura, pelo painel, do que o agente registrou. Rotas no envelope da API (`esta
 - O hash da chave da estação nunca sai na resposta.
 - **Tela:** `/stations` no `baluarte-frontend/` (menu "Estações", só Administrador e Analista): lista com status e totais de online e offline; `/stations/:id` com abas de programas instalados (filtro por nome ou fornecedor, 25 por página) e portas abertas.
 
+### API REST externa com token de acesso (W03, US-014)
+
+Para ferramentas de fora (SIEM, planilhas, scripts) lerem dados do Baluarte sem a sessão de um usuário. Contrato completo em [`docs/api-externa.openapi.json`](docs/api-externa.openapi.json) (OpenAPI 3.0.3).
+
+- **Gerenciar tokens (só Administrador, sessão normal):** tela **Integrações** (`/integrations`) ou `POST /tokens-api` (`descricao` até 100 caracteres, `escopos` não vazio entre `vulnerabilidades`, `ativos`, `dashboard` e `campanhas`, `validadeDias` de 1 a 365, padrão 90) · `GET /tokens-api` (descrição, escopos, final do token, criação, último uso, validade e estado `ativo`/`expirado`/`revogado`, nunca o token nem o hash) · `DELETE /tokens-api/:id` (revoga na hora; `409 TOKEN_API_JA_REVOGADO`, `404 TOKEN_API_NAO_ENCONTRADO`). No máximo 20 tokens ativos ao mesmo tempo (`409 LIMITE_TOKENS_ATIVOS`), com a contagem e a gravação atrás da mesma trava.
+- **O token:** um JWT HS256 com prefixo `blt_api_`, `jti` = id da linha, `aud` `baluarte-api-v1`, `iss` `baluarte` e `exp` = validade. É assinado com um HMAC derivado da chave privada do JWT da sessão (W07; rótulo próprio), nunca com a própria chave da sessão, que só aceita RS256 com `kid` conhecido; por isso não há variável de ambiente nova. **Trocar a chave privada do JWT invalida os tokens de API**: depois da rotação, gere tokens novos para as integrações. Aparece **uma vez**, na resposta da geração. O banco guarda só o hash SHA-256 e os últimos 8 caracteres, e é o hash que decide: assinatura certa com outro conteúdo, token revogado, expirado ou desconhecido dão 401.
+- **Usar:** `Authorization: Bearer blt_api_...` em `GET /api/v1/vulnerabilidades` (mesmos filtros, ordenação e paginação da lista do painel), `GET /api/v1/ativos`, `GET /api/v1/dashboard` (a visão dos operadores) e `GET /api/v1/campanhas` (só métricas agregadas, sem dado individual), cada uma exigindo o seu escopo (`403 ESCOPO_INSUFICIENTE`). Só leitura: não há escrita em `/v1`. Resposta no envelope da API, com `Cache-Control: no-store`. O token de API não abre as rotas da sessão (401 `TOKEN_INVALIDO`), e a sessão não abre `/v1`.
+- **Recusa:** sempre `401` com `{ "error": "Token inválido ou expirado.", "code": 401 }` (o corpo do DRS) mais o envelope de erro (`codigoErro: TOKEN_API_INVALIDO`) e `WWW-Authenticate: Bearer`, qualquer que seja o motivo.
+- **Limites (DT09, reservados antes da leitura):** 60 requisições por minuto por token (`429 LIMITE_TOKEN_API` com `Retry-After: 60`); a vaga, a validade e o último uso saem de uma instrução só, atrás de uma trava por token.
+- **Auditoria (RN-008):** `CRIAR_TOKEN_API`, `REVOGAR_TOKEN_API`, `USAR_TOKEN_API` (final do token, endpoint e IP; o instante é o do registro) e `TOKEN_API_RECUSADO` (motivo: `AUSENTE`, `FORMATO`, `ASSINATURA`, `EXPIRADO` ou `DESCONHECIDO_OU_REVOGADO`). As recusas entram na trilha até 20 por minuto por IP: acima disso seguem 401, sem registro, porque o `AuditLog` é só inserção e um cliente sem token poderia enchê-lo de propósito. O IP segue o `TRUST_PROXY`; sem ele, é o do proxy.
+
+Exemplo:
+
+```sh
+curl -H "Authorization: Bearer $BALUARTE_TOKEN" "https://<api>/api/v1/vulnerabilidades?severidade=critico&tamanho=50"
+```
+
 ### RBAC efetivo (verificado no servidor, não só na interface)
 
 | Perfil | Pode |
 |---|---|
-| **Administrador** | tudo, inclusive `GET /usuarios`, `PATCH/DELETE /users/:id`, `GET /auditoria`, `GET /auditoria/integridade`, `POST /auditoria/retencao` e a lista de ciências do aviso de monitoramento (`GET /monitoramento/ciencias`) |
+| **Administrador** | tudo, inclusive os tokens da API externa (`/tokens-api`, W03), `GET /usuarios`, `PATCH/DELETE /users/:id`, `GET /auditoria`, `GET /auditoria/integridade`, `POST /auditoria/retencao` e a lista de ciências do aviso de monitoramento (`GET /monitoramento/ciencias`) |
 | **Analista** | operar a plataforma (varreduras, ativos, campanhas, status de vulnerabilidade, criar Analista/Colaborador), ler as listas técnicas, inclusive as estações monitoradas (`GET /estacoes[/:id]`), e exportar o relatório de vulnerabilidades em PDF; lê o aviso de monitoramento e registra a própria ciência; **não** lista nem edita usuários nem vê a lista de ciências |
 | **Colaborador** | `GET /me`, `GET /dashboard` (só o índice de resiliência a phishing: KPIs técnicos e distribuição por severidade vêm `null`, sem lista de achados nem métricas por campanha), `GET /configuracoes/seguranca`, as próprias notificações, o próprio treinamento, a análise de arquivos (só as próprias) e o aviso de monitoramento da estação, com a própria ciência (`GET /monitoramento/aviso`, `POST /monitoramento/ciencia`); nas listas técnicas (inclusive as estações monitoradas) e no relatório em PDF recebe `403 PERFIL_SEM_PERMISSAO` |
 

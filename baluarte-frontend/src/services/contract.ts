@@ -1,4 +1,7 @@
 import type {
+  ApiTokenInput,
+  ApiTokenIssued,
+  ApiTokenListResponse,
   AccountLink,
   Asset,
   AssetInput,
@@ -189,6 +192,14 @@ export interface BaluarteApi {
   listStationEnrollments(): Promise<StationEnrollmentListResponse>;
   /** Revoga um código pendente (409 se a estação já o usou). */
   revokeStationEnrollment(id: string): Promise<void>;
+
+  // Tokens da API externa (W03, US-014): só Administrador
+  /** Gera um token; é a única resposta que traz o token em claro. */
+  createApiToken(input: ApiTokenInput): Promise<ApiTokenIssued>;
+  /** Tokens gerados, mais recentes primeiro, com o estado (ativo/expirado/revogado). */
+  listApiTokens(): Promise<ApiTokenListResponse>;
+  /** Revoga o token na hora (409 se já estava revogado). */
+  revokeApiToken(id: string): Promise<void>;
 
   // Aviso de monitoramento da estação (B18, LGPD)
   /** Texto em vigor (servido pela API), a versão e a ciência do usuário atual nela. Qualquer perfil. */

@@ -12,6 +12,9 @@ import type {
 } from '@/services/contract';
 import type {
   AccountLink,
+  ApiTokenInput,
+  ApiTokenIssued,
+  ApiTokenListResponse,
   ApiEnvelope,
   Asset,
   AssetInput,
@@ -99,6 +102,9 @@ import {
   toStationList,
   toStationVerification,
   toStationEnrollment,
+  toApiToken,
+  toApiTokenIssued,
+  fromApiTokenInput,
   toStationEnrollmentCode,
   fromStationEnrollmentInput,
   toTraining,
@@ -136,6 +142,8 @@ import {
   type BackendStationSummary,
   type BackendStationVerification,
   type BackendStationEnrollment,
+  type BackendApiToken,
+  type BackendApiTokenIssued,
   type BackendStationEnrollmentCode,
   type BackendTraining,
   type BackendTrainingOverview,
@@ -315,6 +323,9 @@ export { VULN_PAGE_SIZE };
 
 /** Códigos de vínculo mostrados na tela: os mais recentes (o servidor aceita até 100). */
 export const STATION_ENROLLMENT_PAGE_SIZE = 20;
+
+/** Tokens da API externa mostrados na tela: os mais recentes (o servidor aceita até 100). */
+export const API_TOKEN_PAGE_SIZE = 50;
 
 /**
  * Coluna da tela → ordenação do servidor (`ordenar`/`direcao`). A severidade sai da nota CVSS,
@@ -977,6 +988,31 @@ export const realApi: BaluarteApi = {
 
   async revokeStationEnrollment(id: string): Promise<void> {
     await request<unknown>({ method: 'DELETE', url: `/estacoes/vinculos/${encodeURIComponent(id)}` });
+  },
+
+  async createApiToken(input: ApiTokenInput): Promise<ApiTokenIssued> {
+    return toApiTokenIssued(
+      await request<BackendApiTokenIssued>({
+        method: 'POST',
+        url: '/tokens-api',
+        data: fromApiTokenInput(input),
+      }),
+    );
+  },
+
+  async listApiTokens(): Promise<ApiTokenListResponse> {
+    const { dados, resumo } = await requestWithSummary<BackendApiToken[]>({
+      method: 'GET',
+      url: '/tokens-api',
+      params: { pagina: '1', tamanho: String(API_TOKEN_PAGE_SIZE) },
+    });
+    const items = dados.map(toApiToken);
+    const total = typeof resumo?.total === 'number' ? resumo.total : items.length;
+    return { items, total };
+  },
+
+  async revokeApiToken(id: string): Promise<void> {
+    await request<unknown>({ method: 'DELETE', url: `/tokens-api/${encodeURIComponent(id)}` });
   },
 
   async verifyAuditIntegrity(): Promise<AuditIntegrity> {

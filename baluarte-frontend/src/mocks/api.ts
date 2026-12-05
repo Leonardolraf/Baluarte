@@ -6,6 +6,11 @@ import type {
 } from '@/services/contract';
 import type {
   AccountLink,
+  ApiToken,
+  ApiTokenInput,
+  ApiTokenIssued,
+  ApiTokenListResponse,
+  ApiTokenScope,
   Asset,
   AssetInput,
   AssetRisk,
@@ -201,6 +206,42 @@ interface MockState {
   monitoringAcks: MockMonitoringAcknowledgement[];
   /** Códigos de vínculo emitidos (#9). Como no servidor, só o estado fica guardado, não o código. */
   stationEnrollments: MockStationEnrollment[];
+  /** Tokens da API externa (W03). Como no servidor, o token em claro não fica guardado. */
+  apiTokens: MockApiToken[];
+}
+
+interface MockApiToken {
+  id: string;
+  description: string;
+  scopes: ApiTokenScope[];
+  lastChars: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+}
+
+/** Os mesmos limites do servidor (models/tokenApi.model.ts). */
+const API_TOKEN_SCOPES: readonly ApiTokenScope[] = ['vulnerabilidades', 'ativos', 'dashboard', 'campanhas'];
+const MAX_ACTIVE_API_TOKENS = 20;
+const API_TOKEN_DESCRIPTION_MAX = 100;
+
+function apiTokenView(t: MockApiToken, nowMs: number = Date.now()): ApiToken {
+  const state = t.revokedAt ? 'revoked' : new Date(t.expiresAt).getTime() > nowMs ? 'active' : 'expired';
+  return { ...t, state };
+}
+
+/** Token de mentira com a cara do real (prefixo + três partes de um JWT); não autentica nada. */
+function mockApiTokenValue(): string {
+  const part = (n: number) => {
+    const buf = new Uint8Array(n);
+    crypto.getRandomValues(buf);
+    return btoa(String.fromCharCode(...buf))
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/, '');
+  };
+  return `blt_api_${part(27)}.${part(90)}.${part(32)}`;
 }
 
 interface MockStationEnrollment {
@@ -279,6 +320,7 @@ function createState(): MockState {
     secondOpinionMode: 'enabled',
     monitoringAcks: clone(MOCK_MONITORING_ACKS),
     stationEnrollments: [],
+    apiTokens: [],
   };
 }
 
@@ -2217,6 +2259,86 @@ export const mockApi: BaluarteApi = {
       if (entry.consumedAt) throw new HttpError(409, 'VINCULO_JA_CONSUMIDO', 'Vínculo já consumido');
       entry.consumedAt = new Date().toISOString();
       pushAudit(user, 'REVOGAR_VINCULO_ESTACAO', `vínculo=${entry.id}`);
+      return null;
+    });
+  },
+
+  // W03: tokens da API externa. O mock guarda só o estado; o token sai uma vez, na geração.
+  async createApiToken(input: ApiTokenInput): Promise<ApiTokenIssued> {
+    return simulate(() => {
+      const user = requireUser();
+      requireRole(user, ['admin']);
+      const description = input.description?.trim() ?? '';
+      if (!description || description.length > API_TOKEN_DESCRIPTION_MAX)
+        throw new HttpError(
+          400,
+          'DESCRICAO_INVALIDA',
+          `Descrição inválida: use de 1 a ${API_TOKEN_DESCRIPTION_MAX} caracteres`,
+        );
+      const scopes = input.scopes ?? [];
+      if (
+        !scopes.length ||
+        new Set(scopes).size !== scopes.length ||
+        scopes.some((s) => !API_TOKEN_SCOPES.includes(s))
+      )
+        throw new HttpError(400, 'ESCOPOS_INVALIDOS', 'Escopos inválidos: escolha ao menos um, sem repetir');
+      const days = input.validityDays;
+      if (!Number.isInteger(days) || days < 1 || days > 365)
+        throw new HttpError(400, 'VALIDADE_INVALIDA', 'Validade inválida: use um inteiro de 1 a 365 dias');
+      const now = Date.now();
+      const active = state.apiTokens.filter((t) => apiTokenView(t, now).state === 'active').length;
+      if (active >= MAX_ACTIVE_API_TOKENS)
+        throw new HttpError(
+          409,
+          'LIMITE_TOKENS_ATIVOS',
+          `Limite de ${MAX_ACTIVE_API_TOKENS} tokens ativos atingido: revogue um token antes de gerar outro`,
+        );
+      const token = mockApiTokenValue();
+      const entry: MockApiToken = {
+        id: nextId('tok'),
+        description,
+        scopes: [...scopes],
+        lastChars: token.slice(-8),
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + days * 24 * 60 * 60 * 1000).toISOString(),
+        lastUsedAt: null,
+        revokedAt: null,
+      };
+      state.apiTokens.unshift(entry);
+      pushAudit(
+        user,
+        'CRIAR_TOKEN_API',
+        `token=…${entry.lastChars}; id=${entry.id}; descrição=${description}; escopos=${scopes.join(',')}`,
+      );
+      const { lastUsedAt: _u, revokedAt: _r, ...rest } = entry;
+      return { ...rest, token };
+    });
+  },
+
+  async listApiTokens(): Promise<ApiTokenListResponse> {
+    return simulate(() => {
+      requireRole(requireUser(), ['admin']);
+      const now = Date.now();
+      return {
+        items: state.apiTokens.slice(0, 50).map((t) => apiTokenView(t, now)),
+        total: state.apiTokens.length,
+      };
+    });
+  },
+
+  async revokeApiToken(id: string): Promise<void> {
+    await simulate(() => {
+      const user = requireUser();
+      requireRole(user, ['admin']);
+      const entry = state.apiTokens.find((t) => t.id === id);
+      if (!entry) throw new HttpError(404, 'TOKEN_API_NAO_ENCONTRADO', 'Token não encontrado');
+      if (entry.revokedAt) throw new HttpError(409, 'TOKEN_API_JA_REVOGADO', 'Token já revogado');
+      entry.revokedAt = new Date().toISOString();
+      pushAudit(
+        user,
+        'REVOGAR_TOKEN_API',
+        `token=…${entry.lastChars}; id=${entry.id}; descrição=${entry.description}`,
+      );
       return null;
     });
   },

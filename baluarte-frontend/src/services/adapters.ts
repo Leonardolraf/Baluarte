@@ -1,4 +1,9 @@
 import type {
+  ApiToken,
+  ApiTokenInput,
+  ApiTokenIssued,
+  ApiTokenScope,
+  ApiTokenState,
   AuditChainBreakReason,
   AuditEntry,
   AuditOrigin,
@@ -1613,6 +1618,82 @@ export function fromStationEnrollmentInput(input: StationEnrollmentInput): Recor
   const description = input.description?.trim();
   if (description) body.descricao = description;
   return body;
+}
+
+// ---- Tokens da API externa (W03, US-014) -------------------------------------
+
+export interface BackendApiToken {
+  id: string;
+  descricao: string;
+  escopos: string[];
+  finalToken: string;
+  criadoEm: string;
+  expiraEm: string;
+  ultimoUsoEm: string | null;
+  revogadoEm: string | null;
+  /** "ativo" | "expirado" | "revogado". */
+  estado: string;
+}
+
+export interface BackendApiTokenIssued {
+  id: string;
+  token: string;
+  finalToken: string;
+  descricao: string;
+  escopos: string[];
+  criadoEm: string;
+  expiraEm: string;
+}
+
+const API_TOKEN_STATE: Record<string, ApiTokenState> = {
+  ativo: 'active',
+  expirado: 'expired',
+  revogado: 'revoked',
+};
+const API_TOKEN_SCOPES: readonly ApiTokenScope[] = ['vulnerabilidades', 'ativos', 'dashboard', 'campanhas'];
+
+/** Escopo que a tela não conhece fica de fora (nunca vira um escopo conhecido por engano). */
+function toApiTokenScopes(raw: string[] | undefined): ApiTokenScope[] {
+  return (raw ?? []).filter((s): s is ApiTokenScope => (API_TOKEN_SCOPES as readonly string[]).includes(s));
+}
+
+export function toApiToken(raw: BackendApiToken): ApiToken {
+  return {
+    id: raw.id,
+    description: raw.descricao,
+    scopes: toApiTokenScopes(raw.escopos),
+    lastChars: raw.finalToken,
+    createdAt: raw.criadoEm,
+    expiresAt: raw.expiraEm,
+    lastUsedAt: raw.ultimoUsoEm ?? null,
+    revokedAt: raw.revogadoEm ?? null,
+    // Estado desconhecido nem é ativo (revogável) nem encerrado.
+    state: API_TOKEN_STATE[raw.estado] ?? 'unknown',
+  };
+}
+
+export function toApiTokenIssued(raw: BackendApiTokenIssued): ApiTokenIssued {
+  return {
+    id: raw.id,
+    token: raw.token,
+    lastChars: raw.finalToken,
+    description: raw.descricao,
+    scopes: toApiTokenScopes(raw.escopos),
+    createdAt: raw.criadoEm,
+    expiresAt: raw.expiraEm,
+  };
+}
+
+export function fromApiTokenInput(input: ApiTokenInput): {
+  descricao: string;
+  escopos: ApiTokenScope[];
+  validadeDias: number;
+} {
+  return {
+    descricao: input.description.trim(),
+    escopos: [...input.scopes],
+    validadeDias: input.validityDays,
+  };
 }
 
 export interface BackendStationSummary {
