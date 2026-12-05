@@ -26,7 +26,7 @@ allowlist, worker encerrado ou sem heartbeat por 10 min deixam a varredura `FALH
 no modo real) com o motivo em `erro`. Medido em 04/12/2026 contra o Juice Shop: o Nuclei sai com
 código 0 e nenhum resultado tanto quando o corte de erros por host o encerra em 22% quanto quando o
 alvo cai por falta de memória e ele "chega a 100%" com mais erros que requisições; o worker trata os
-dois como falha. Migration `20261204120000_varredura_real`, só aditiva (colunas novas no `Scan`,
+dois como falha. Migration `20261204120500_varredura_real`, só aditiva (colunas novas no `Scan`,
 CHECKs de modo, progresso, etapa, erro e `FALHOU` só no real; nenhuma tabela nova). `GET
 /scans/configuracao` diz à tela se o modo real está ligado. No frontend, `/scans` mostra o modo de
 cada varredura, o motivo da falha e, só com o modo ligado, a opção "Varredura real (OWASP ZAP +
