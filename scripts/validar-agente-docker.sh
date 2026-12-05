@@ -6,7 +6,9 @@
 #      repositório, o Nginx do produto com HTTPS, OSV/NVD simulados e um Ubuntu 24.04 que roda o
 #      instalador de verdade (agente/instalar-agente.sh) e o osqueryd apontando para https://app:443;
 #   4. confere pela API, pelo HTTPS: inscrição, inventário (programas, SO, portas), GET /api/estacoes,
-#      segundo ciclo sem duplicar e a verificação do B14 contra as bases simuladas;
+#      segundo ciclo sem duplicar, a verificação do B14 contra as bases simuladas e a procura de
+#      malware do W02 (marcador de teste por YARA em Downloads, SHA-256 conhecido em /tmp e a coleta
+#      seguinte sem ele);
 #   5. derruba tudo e apaga a pasta temporária (CA, chaves, segredo).
 #
 #   sh scripts/validar-agente-docker.sh             # Git Bash no Windows, Linux ou macOS
@@ -91,7 +93,10 @@ VAL_ENROLL_SECRET=$(aleatorio)
 VAL_CA="$(caminho_docker "$TMP/certs")/ca.crt"
 VAL_CERTS_SERVIDOR=$(caminho_docker "$TMP/certs/servidor")
 VAL_PACOTE="$(caminho_docker "$CACHE")/$DEB"
-export VAL_DB_SENHA VAL_ENROLL_SECRET VAL_CA VAL_CERTS_SERVIDOR VAL_PACOTE
+# W02: conteúdo inofensivo que a estação grava em /tmp e o SHA-256 dele (printf com \n, como lá).
+VAL_HASH_CONTEUDO="baluarte-validacao-w02-$(aleatorio)"
+VAL_HASH_CONHECIDO=$(printf '%s\n' "$VAL_HASH_CONTEUDO" | sha256sum | cut -d' ' -f1)
+export VAL_DB_SENHA VAL_ENROLL_SECRET VAL_CA VAL_CERTS_SERVIDOR VAL_PACOTE VAL_HASH_CONTEUDO VAL_HASH_CONHECIDO
 
 passo "construindo as imagens da API e do app deste repositório (pode levar alguns minutos)"
 dc build backend app
@@ -119,4 +124,4 @@ if [ "$SITUACAO" != 0 ]; then
   exit 1
 fi
 echo
-echo "VALIDAÇÃO DO AGENTE OK: instalador + osquery $VERSAO oficial inscritos e enviando inventário por HTTPS."
+echo "VALIDAÇÃO DO AGENTE OK: instalador + osquery $VERSAO oficial inscritos, enviando inventário e detecções de malware (W02) por HTTPS."

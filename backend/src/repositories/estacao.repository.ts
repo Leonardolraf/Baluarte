@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../config/db.js';
 import { STATUS_FINDING_ENCERRADO } from '../models/dominio.model.js';
-import type { EstacaoComContagem, EstacaoComInventario } from '../models/estacao.model.js';
+import { MAX_AMEACAS_DETALHE, type EstacaoComContagem, type EstacaoComInventario } from '../models/estacao.model.js';
 import { registrarCriacaoDosAchados } from './vulnerabilidade.repository.js';
 
 // Acesso ao banco das estacoes: leitura do painel (B13) das tabelas que o agente osquery
@@ -11,7 +11,7 @@ import { registrarCriacaoDosAchados } from './vulnerabilidade.repository.js';
 /** Todas as estacoes, com o ativo e a quantidade de programas e portas, por nome. */
 export function listar(): Promise<EstacaoComContagem[]> {
   return prisma.workstation.findMany({
-    include: { asset: true, _count: { select: { programas: true, portas: true } } },
+    include: { asset: true, _count: { select: { programas: true, portas: true, ameacas: { where: { removidaEm: null } } } } },
     orderBy: [{ asset: { nome: 'asc' } }, { id: 'asc' }],
   });
 }
@@ -24,8 +24,22 @@ export function buscarComInventario(id: string): Promise<EstacaoComInventario | 
       asset: true,
       programas: { orderBy: [{ nome: 'asc' }, { versao: 'asc' }, { fonte: 'asc' }] },
       portas: { orderBy: [{ porta: 'asc' }, { protocolo: 'asc' }, { endereco: 'asc' }] },
+      // W02: as ativas primeiro, depois a mais recente; teto para a tela nao crescer sem fim.
+      ameacas: {
+        orderBy: [{ removidaEm: { sort: 'desc', nulls: 'first' } }, { vistaEm: 'desc' }, { id: 'asc' }],
+        take: MAX_AMEACAS_DETALHE,
+      },
     },
   });
+}
+
+/** W02: deteccoes de malware da estacao, todas e as ainda presentes na ultima coleta. */
+export async function contarAmeacas(workstationId: string): Promise<{ total: number; ativas: number }> {
+  const [total, ativas] = await Promise.all([
+    prisma.workstationThreat.count({ where: { workstationId } }),
+    prisma.workstationThreat.count({ where: { workstationId, removidaEm: null } }),
+  ]);
+  return { total, ativas };
 }
 
 /** Achados da estacao (B14): total e os ainda em aberto (fora "Resolvida" e "Risco aceito"). */

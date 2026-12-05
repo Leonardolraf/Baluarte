@@ -42,6 +42,8 @@ services:
       - NVD_API_URL=http://bases-simuladas:8090/nvd
       - CRUZAMENTO_AUTOMATICO=0
       - VULN_TIMEOUT_MS=5000
+      # W02: um SHA-256 conhecido (o do arquivo que a estação cria em /tmp).
+      - AGENTE_MALWARE_HASHES=${VAL_HASH_CONHECIDO:?}
     depends_on:
       db:
         condition: service_healthy
@@ -80,8 +82,12 @@ services:
     environment:
       - BALUARTE_ENROLL_SECRET=${VAL_ENROLL_SECRET}
       - SERVIDOR=app:443
+      - HASH_CONTEUDO=${VAL_HASH_CONTEUDO:?}
+      - MALWARE_REMOVER_APOS_S=200
     volumes:
       - ../../agente:/baluarte/agente:ro
+      # W02: o instalador acha as regras YARA em agente/../antivirus/regras, como no repositório.
+      - ../../antivirus/regras:/baluarte/antivirus/regras:ro
       - ./iniciar-estacao.sh:/baluarte/iniciar-estacao.sh:ro
       - ${VAL_CA:?}:/baluarte/ca.crt:ro
       - ${VAL_PACOTE:?}:/baluarte/osquery.deb:ro
@@ -102,6 +108,8 @@ services:
       - NODE_EXTRA_CA_CERTS=/baluarte/ca.crt
       - API=https://app/api
       - BASES=http://bases-simuladas:8090
+      - HASH_CONHECIDO=${VAL_HASH_CONHECIDO:?}
+      - LIMITE_S=600
     volumes:
       - ./:/validacao:ro
       - ${VAL_CA:?}:/baluarte/ca.crt:ro

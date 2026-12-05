@@ -56,7 +56,9 @@ import type {
   StationEnrollmentState,
   StationListResponse,
   StationPort,
+  StationThreat,
   StationVerification,
+  ThreatDetection,
   VulnerabilitySource,
   TimelineEvent,
   Training,
@@ -1627,6 +1629,8 @@ export interface BackendStation {
   totalPortas: number;
   /** B14: último cruzamento com as bases de vulnerabilidades (null: nunca). */
   verificadaEm?: string | null;
+  /** W02: arquivos maliciosos presentes na última coleta (ausente na API sem o W02). */
+  ameacasAtivas?: number;
 }
 
 export interface BackendStationDetail extends BackendStation {
@@ -1636,6 +1640,19 @@ export interface BackendStationDetail extends BackendStation {
   achadosAbertos?: number;
   programas: Array<{ nome: string; versao: string; fornecedor: string | null; fonte: string }>;
   portas: Array<{ porta: number; protocolo: string; endereco: string; processo: string | null }>;
+  /** W02: detecções de malware nas pastas de risco (ausente na API sem o W02). */
+  totalAmeacas?: number;
+  ameacas?: Array<{
+    id: string;
+    deteccao: string;
+    caminho: string;
+    sha256: string | null;
+    regras: string;
+    detectadaEm: string;
+    vistaEm: string;
+    removidaEm: string | null;
+    ativa: boolean;
+  }>;
 }
 
 // ---- Código de vínculo da estação (#9) ---------------------------------------
@@ -1792,6 +1809,23 @@ export function toStation(raw: BackendStation): Station {
     softwareCount: Number(raw.totalProgramas) || 0,
     portCount: Number(raw.totalPortas) || 0,
     verifiedAt: raw.verificadaEm ?? null,
+    activeThreats: countOrNull(raw.ameacasAtivas),
+  };
+}
+
+const THREAT_DETECTIONS: Record<string, ThreatDetection> = { YARA: 'yara', HASH: 'hash' };
+
+function toStationThreat(raw: NonNullable<BackendStationDetail['ameacas']>[number]): StationThreat {
+  return {
+    id: raw.id,
+    detection: THREAT_DETECTIONS[raw.deteccao] ?? 'other',
+    path: raw.caminho,
+    sha256: raw.sha256 ?? null,
+    rules: raw.regras,
+    detectedAt: raw.detectadaEm,
+    lastSeenAt: raw.vistaEm,
+    removedAt: raw.removidaEm ?? null,
+    active: raw.removidaEm == null,
   };
 }
 
@@ -1819,6 +1853,8 @@ export function toStationDetail(raw: BackendStationDetail): StationDetail {
     ports: raw.portas.map(toStationPort),
     findingsTotal: Number(raw.totalAchados) || 0,
     findingsOpen: Number(raw.achadosAbertos) || 0,
+    threats: Array.isArray(raw.ameacas) ? raw.ameacas.map(toStationThreat) : null,
+    threatsTotal: countOrNull(raw.totalAmeacas),
   };
 }
 

@@ -39,7 +39,7 @@ fi
 
 # Arquivos do Baluarte e o banco local do osquery (RocksDB com a chave da estação e resultados
 # pendentes), antes do purge (assim o dpkg remove /etc/osquery). Os caminhos são fixos: nada fora deles é tocado.
-rm -f /etc/osquery/osquery.flags /etc/osquery/baluarte.secret /etc/osquery/baluarte-ca.crt
+rm -f /etc/osquery/osquery.flags /etc/osquery/baluarte.secret /etc/osquery/baluarte-ca.crt /etc/osquery/baluarte-yara.yar
 rm -rf /var/osquery/osquery.db
 rm -f /var/osquery/osqueryd.pidfile /var/run/osqueryd.pidfile
 if [ "$MANTER_PACOTE" = 0 ] && dpkg-query -W -f='${Status}' osquery 2>/dev/null | grep -q 'install ok installed'; then

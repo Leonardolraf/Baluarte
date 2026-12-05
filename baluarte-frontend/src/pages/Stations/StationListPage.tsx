@@ -39,6 +39,16 @@ function StationRows({ items }: { items: Station[] }) {
               {station.name}
             </Link>
             <div className="font-mono text-xs text-slate-500 dark:text-slate-400">{station.host}</div>
+            {!!station.activeThreats && (
+              <div
+                className="mt-1 text-xs font-semibold text-red-700 dark:text-red-300"
+                data-testid="station-threats"
+              >
+                {station.activeThreats === 1
+                  ? '1 arquivo malicioso'
+                  : `${formatNumber(station.activeThreats)} arquivos maliciosos`}
+              </div>
+            )}
           </Td>
           <Td>{station.os}</Td>
           <Td>

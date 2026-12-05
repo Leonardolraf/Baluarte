@@ -178,31 +178,54 @@ export async function listar(c: CriterioHistorico, pagina: number, tamanho: numb
   return { registros, total };
 }
 
-/** Quantos arquivos DISTINTOS (por SHA-256) deram ameaca desde o instante dado, de todos os usuarios. */
+// Arquivos maliciosos do dashboard (B17 + W02). A chave do arquivo e o SHA-256: o mesmo arquivo
+// analisado no portal e achado numa estacao conta uma vez. Deteccao de estacao sem SHA-256 (o
+// agente nao conseguiu ler o hash) conta pelo caminho na estacao. A deteccao de estacao vale na
+// janela se foi vista nela (detectada ate o fim e vista por ultimo depois do inicio), mesmo que
+// depois tenha sumido da coleta: como a analise do portal, vale 30 dias.
+const CHAVE_DETECCAO = Prisma.sql`COALESCE(t."sha256", 'estacao:' || t."workstationId" || ':' || t."caminho")`;
+
+/**
+ * Quantos arquivos DISTINTOS deram ameaca desde o instante dado: SHA-256 com AMEACA no portal
+ * (todos os usuarios) e deteccoes do agente nas estacoes vistas desde entao (W02).
+ */
 export async function contarAmeacasDistintasDesde(desde: Date): Promise<number> {
-  const linhas = await prisma.fileScan.findMany({
-    where: { resultado: 'AMEACA', criadoEm: { gte: desde } },
-    distinct: ['sha256'],
-    select: { sha256: true },
-  });
-  return linhas.length;
+  // Instante em texto UTC, como as colunas timestamp(3) do Prisma (mesmo jeito da janela abaixo).
+  const inicio = desde.toISOString();
+  const [linha] = await prisma.$queryRaw<Array<{ total: number }>>`
+    SELECT COUNT(*)::int AS "total" FROM (
+      SELECT s."sha256" AS "chave" FROM "FileScan" s
+       WHERE s."resultado" = 'AMEACA' AND s."criadoEm" >= ${inicio}::timestamp(3)
+      UNION
+      SELECT ${CHAVE_DETECCAO} FROM "WorkstationThreat" t
+       WHERE t."vistaEm" >= ${inicio}::timestamp(3)
+    ) x`;
+  return Number(linha?.total ?? 0);
 }
 
 /**
- * Evolucao do risco (B25b): para cada janela [desde, ate], quantos arquivos DISTINTOS (por
- * SHA-256) deram ameaca nela, numa consulta so. `dia` e a posicao da janela (1 = a primeira).
+ * Evolucao do risco (B25b): para cada janela [desde, ate], quantos arquivos DISTINTOS deram
+ * ameaca nela (a mesma regra de `contarAmeacasDistintasDesde`), numa consulta so. `dia` e a
+ * posicao da janela (1 = a primeira).
  */
 export function contarAmeacasDistintasPorJanela(janelas: Array<{ desde: Date; ate: Date }>) {
   const desde = janelas.map((j) => j.desde.toISOString());
   const ate = janelas.map((j) => j.ate.toISOString());
   return prisma.$queryRaw<Array<{ dia: number; total: number }>>`
-    SELECT t."ordem"::int AS "dia",
-           (SELECT COUNT(DISTINCT s."sha256")::int
-              FROM "FileScan" s
-             WHERE s."resultado" = 'AMEACA'
-               AND s."criadoEm" >= t."desde"::timestamp(3)
-               AND s."criadoEm" <= t."ate"::timestamp(3)) AS "total"
-    FROM unnest(${desde}::text[], ${ate}::text[]) WITH ORDINALITY AS t("desde", "ate", "ordem")`;
+    SELECT t0."ordem"::int AS "dia",
+           (SELECT COUNT(*)::int FROM (
+              SELECT s."sha256" AS "chave"
+                FROM "FileScan" s
+               WHERE s."resultado" = 'AMEACA'
+                 AND s."criadoEm" >= t0."desde"::timestamp(3)
+                 AND s."criadoEm" <= t0."ate"::timestamp(3)
+              UNION
+              SELECT ${CHAVE_DETECCAO}
+                FROM "WorkstationThreat" t
+               WHERE t."detectadaEm" <= t0."ate"::timestamp(3)
+                 AND t."vistaEm" >= t0."desde"::timestamp(3)
+            ) x) AS "total"
+    FROM unnest(${desde}::text[], ${ate}::text[]) WITH ORDINALITY AS t0("desde", "ate", "ordem")`;
 }
 
 // ---- Anexo suspeito de campanha (B23) ---------------------------------------------

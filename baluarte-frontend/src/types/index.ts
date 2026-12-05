@@ -890,6 +890,11 @@ export interface Station {
   portCount: number;
   /** Último cruzamento do inventário com as bases de vulnerabilidades (B14); null: nunca. */
   verifiedAt: string | null;
+  /**
+   * W02: arquivos maliciosos presentes na última coleta das pastas de risco. null = a API não
+   * informou (versão sem o W02): desconhecido, nunca "nenhum".
+   */
+  activeThreats: number | null;
 }
 
 /** Origem do programa no inventário (tabela do osquery). */
@@ -911,6 +916,25 @@ export interface StationPort {
   process: string | null;
 }
 
+/** Como o agente reconheceu o arquivo malicioso (W02): regra YARA própria ou SHA-256 conhecido. */
+export type ThreatDetection = 'yara' | 'hash' | 'other';
+
+/** Arquivo malicioso encontrado pelo agente numa pasta de risco da estação (W02). */
+export interface StationThreat {
+  id: string;
+  detection: ThreatDetection;
+  /** Caminho do arquivo na estação. */
+  path: string;
+  sha256: string | null;
+  /** Regra(s) YARA que casaram, ou SHA256_CONHECIDO na detecção por hash. */
+  rules: string;
+  detectedAt: string;
+  lastSeenAt: string;
+  /** Quando deixou de aparecer na coleta (remoção não confirmada); null = ainda presente. */
+  removedAt: string | null;
+  active: boolean;
+}
+
 export interface StationDetail extends Station {
   /** Segundos sem contato até a estação virar offline. */
   offlineAfterSec: number;
@@ -919,6 +943,9 @@ export interface StationDetail extends Station {
   /** Achados da estação (programas com CVE, B14): todos e os ainda em aberto. */
   findingsTotal: number;
   findingsOpen: number;
+  /** W02: detecções de malware (as ativas primeiro); null = a API não informou (desconhecido). */
+  threats: StationThreat[] | null;
+  threatsTotal: number | null;
 }
 
 /** Base pública consultada no cruzamento do inventário (B14). */

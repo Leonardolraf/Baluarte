@@ -25,6 +25,7 @@ import type {
   StationDetail,
   StationPort,
   StationSoftware,
+  StationThreat,
   TimelineEvent,
   Training,
   User,
@@ -2260,11 +2261,16 @@ export type MockStation = Omit<
   | 'verifiedAt'
   | 'findingsTotal'
   | 'findingsOpen'
+  | 'threats'
+  | 'threatsTotal'
+  | 'activeThreats'
 > & {
   /** B14: estado do cruzamento com as bases de vulnerabilidades (a verificação preenche). */
   verifiedAt?: string | null;
   findingsTotal?: number;
   findingsOpen?: number;
+  /** W02: arquivos maliciosos que o agente achou nas pastas de risco. */
+  threats?: StationThreat[];
 };
 
 /**
@@ -2332,6 +2338,32 @@ export function buildMockStations(nowMs: number = Date.now()): MockStation[] {
         tcp(445, '0.0.0.0', 'System'),
         tcp(3389, '0.0.0.0', 'svchost.exe'),
         tcp(5040, '0.0.0.0', 'svchost.exe'),
+      ],
+      threats: [
+        {
+          // O marcador de teste inofensivo do Baluarte (BaluarteMarcadorTeste), como na
+          // demonstração do antivírus: nada malicioso de verdade.
+          id: 'thr-001',
+          detection: 'yara',
+          path: 'C:\\Users\\ana.souza\\Downloads\\nota-fiscal-outubro.txt',
+          sha256: '3f5c0b2d8e9a4c1f7b6e5d4c3b2a1908f7e6d5c4b3a291807f6e5d4c3b2a1908',
+          rules: 'BaluarteMarcadorTeste',
+          detectedAt: ago(5 * HOUR_MS),
+          lastSeenAt: ago(25 * MINUTE_MS),
+          removedAt: null,
+          active: true,
+        },
+        {
+          id: 'thr-002',
+          detection: 'hash',
+          path: 'C:\\Users\\ana.souza\\AppData\\Local\\Temp\\fatura.html',
+          sha256: '9a8b7c6d5e4f30211f2e3d4c5b6a79880f1e2d3c4b5a69788796a5b4c3d2e1f0',
+          rules: 'SHA256_CONHECIDO',
+          detectedAt: ago(3 * DAY_MS),
+          lastSeenAt: ago(2 * DAY_MS),
+          removedAt: ago(2 * DAY_MS - 2 * HOUR_MS),
+          active: false,
+        },
       ],
     },
     {
@@ -2428,8 +2460,8 @@ export function buildMockStations(nowMs: number = Date.now()): MockStation[] {
 // demonstração em modo mock. O teste backend/tests/aviso-monitoramento.test.ts compara esta
 // cópia com o texto servido pela API: mudou lá, muda aqui.
 export const MOCK_MONITORING_NOTICE: Omit<MonitoringNotice, 'acknowledged' | 'acknowledgedAt'> = {
-  version: '2026-10-19',
-  draft: false,
+  version: '2026-12-04',
+  draft: true,
   title: 'Aviso de Monitoramento das Estações de Trabalho e Tratamento de Dados',
   intro:
     'Este aviso descreve o monitoramento técnico das estações de trabalho pela plataforma Baluarte e o tratamento dos dados coletados. O reconhecimento deste aviso é condição para a utilização da plataforma: enquanto a ciência não for registrada, o acesso aos recursos do sistema permanece bloqueado.',
@@ -2440,7 +2472,7 @@ export const MOCK_MONITORING_NOTICE: Omit<MonitoringNotice, 'acknowledged' | 'ac
       paragraphs: [
         'O Baluarte é uma plataforma de cibersegurança utilizada para identificar vulnerabilidades, acompanhar riscos tecnológicos e contribuir para a proteção dos sistemas e das informações da organização.',
         'Para auxiliar nessa proteção, a empresa poderá utilizar um agente de monitoramento técnico denominado osquery, instalado nas estações de trabalho corporativas. Esse agente realiza verificações periódicas e encaminha ao Baluarte informações técnicas sobre os equipamentos monitorados.',
-        'O monitoramento tem finalidade preventiva e busca identificar programas desatualizados, possíveis falhas de segurança, serviços de rede expostos e outras condições que possam representar riscos ao ambiente tecnológico da organização.',
+        'O monitoramento tem finalidade preventiva e busca identificar programas desatualizados, possíveis falhas de segurança, serviços de rede expostos, arquivos maliciosos em pastas de risco e outras condições que possam representar riscos ao ambiente tecnológico da organização.',
         'Este aviso apresenta, de maneira clara e transparente, quais informações são coletadas, como são utilizadas, quem poderá acessá-las e quais são os direitos dos colaboradores em relação ao tratamento de seus dados.',
       ],
       items: [],
@@ -2457,6 +2489,7 @@ export const MOCK_MONITORING_NOTICE: Omit<MonitoringNotice, 'acknowledged' | 'ac
         'Programas instalados: nome, versão e a identificação de origem de cada software — o fornecedor, o mantenedor do pacote ou o identificador do aplicativo, conforme o sistema operacional do equipamento. Em sistemas baseados em Debian, também é coletado o pacote de origem (nome e, quando diferente, versão). A coleta ocorre a cada 1 hora.',
         'Sistema operacional: nome, versão, número de compilação (build) e plataforma do sistema operacional utilizado. A verificação ocorre a cada 6 horas.',
         'Portas de rede: as portas abertas, o protocolo e o endereço de escuta, e o nome do processo associado a cada uma — apenas o nome do processo, sem o caminho do arquivo nem a linha de comando —, permitindo identificar serviços potencialmente expostos. A verificação ocorre a cada 15 minutos.',
+        'Arquivos maliciosos em pastas de risco: o agente verifica, na própria estação de trabalho, os arquivos das pastas de downloads e de arquivos temporários — nunca o disco inteiro —, comparando-os com as regras de detecção do Baluarte (regras YARA) e com a lista de impressões digitais (SHA-256) de arquivos já identificados como maliciosos pela organização. Arquivos maiores que 50 MB não são verificados. O conteúdo dos arquivos não é enviado ao Baluarte: somente quando há detecção são transmitidos o caminho do arquivo, a sua impressão digital (SHA-256) e o nome da regra que o identificou. A verificação ocorre a cada 2 horas.',
         'Identificação do equipamento: nome da estação de trabalho e identificador técnico utilizado para distinguir o dispositivo dentro da plataforma.',
         'Informações de comunicação: data e horário do último contato realizado entre o agente e o Baluarte, utilizados para acompanhar a conectividade do equipamento.',
       ],
@@ -2473,7 +2506,7 @@ export const MOCK_MONITORING_NOTICE: Omit<MonitoringNotice, 'acknowledged' | 'ac
         'O agente, na configuração prevista para o Baluarte, não realiza a leitura, captura ou transmissão de:',
       ],
       items: [
-        'Arquivos pessoais ou documentos armazenados no computador;',
+        'Arquivos pessoais ou documentos armazenados no computador, fora da verificação de arquivos maliciosos descrita na seção 2, que ocorre na própria estação e não transmite o conteúdo dos arquivos;',
         'Conteúdo de e-mails ou mensagens particulares;',
         'Histórico de navegação na internet;',
         'Senhas ou informações digitadas no teclado;',
@@ -2490,7 +2523,7 @@ export const MOCK_MONITORING_NOTICE: Omit<MonitoringNotice, 'acknowledged' | 'ac
       title: '4. Para quais finalidades os dados são utilizados?',
       paragraphs: [
         'As informações coletadas são utilizadas exclusivamente para finalidades relacionadas à segurança da informação e à proteção do ambiente tecnológico da organização.',
-        'Entre essas finalidades estão a identificação de softwares com vulnerabilidades conhecidas, a detecção de serviços de rede potencialmente expostos, o acompanhamento das condições de segurança dos equipamentos e o apoio à definição de medidas preventivas e corretivas.',
+        'Entre essas finalidades estão a identificação de softwares com vulnerabilidades conhecidas, a detecção de serviços de rede potencialmente expostos, a detecção de arquivos maliciosos nas pastas de risco das estações, o acompanhamento das condições de segurança dos equipamentos e o apoio à definição de medidas preventivas e corretivas.',
         'O Baluarte permite relacionar as informações do inventário técnico a referências públicas de vulnerabilidades, auxiliando a equipe de segurança na identificação de riscos e na priorização das correções necessárias.',
         'As informações coletadas não se destinam à avaliação de desempenho profissional, ao controle de produtividade ou à análise de atividades pessoais dos colaboradores.',
       ],
@@ -2517,6 +2550,7 @@ export const MOCK_MONITORING_NOTICE: Omit<MonitoringNotice, 'acknowledged' | 'ac
       paragraphs: [
         'O Baluarte mantém o inventário técnico mais recente de cada estação monitorada. A cada nova coleta, as informações correspondentes são atualizadas, substituindo os dados anteriores do inventário.',
         'As vulnerabilidades identificadas a partir dessas informações geram registros de segurança, denominados achados, que são conservados para acompanhamento e histórico. Quando tratados, os achados passam a constar como resolvidos ou como risco aceito; eles não são excluídos automaticamente pela plataforma.',
+        'Os arquivos maliciosos detectados nas estações também geram registros de segurança, com o caminho do arquivo, a sua impressão digital (SHA-256) e a regra de detecção. Quando um arquivo deixa de aparecer nas verificações, o registro é mantido e passa a constar como não encontrado na última coleta.',
         'Os registros de ciência deste aviso são tratados separadamente do inventário técnico, para permitir a comprovação de que o colaborador recebeu as informações relativas ao monitoramento.',
         'Os dados deverão ser conservados somente pelo período necessário às finalidades informadas e às obrigações legais aplicáveis, observados os critérios de retenção da organização.',
       ],
@@ -2572,8 +2606,8 @@ export interface MockMonitoringAcknowledgement {
 }
 
 export const MOCK_MONITORING_ACKS: MockMonitoringAcknowledgement[] = [
-  // u-000 (Administrador) já leu a versão em vigor; u-003 ficou na anterior de propósito, que
+  // u-000 (Administrador) já leu a versão em vigor; u-003 ficou numa anterior de propósito, que
   // é a situação medida em produção em 19/10/2026: ciência antiga NÃO vale para o gate.
-  { id: 'ack-001', userId: 'u-000', version: '2026-10-19', acknowledgedAt: '2026-10-19T12:10:00.000Z' },
+  { id: 'ack-001', userId: 'u-000', version: '2026-12-04', acknowledgedAt: '2026-12-04T12:10:00.000Z' },
   { id: 'ack-002', userId: 'u-003', version: '2026-10-10', acknowledgedAt: '2026-10-10T13:42:00.000Z' },
 ];

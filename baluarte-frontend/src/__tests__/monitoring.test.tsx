@@ -106,6 +106,12 @@ describe('cópia do texto no mock', () => {
 
 describe('página "Monitoramento da estação"', () => {
   it('mostra o texto vindo da API, a versão e o botão de ciência (texto aprovado, sem a pílula de rascunho)', async () => {
+    // W02: o texto em vigor no mock (2026-12-04) ainda é rascunho; aqui ele vem como aprovado.
+    const original = mockApi.getMonitoringNotice.bind(mockApi);
+    vi.spyOn(mockApi, 'getMonitoringNotice').mockImplementation(async () => ({
+      ...(await original()),
+      draft: false,
+    }));
     renderApp('/monitoring', 'collaborator');
     expect(
       await screen.findByRole('heading', { name: 'Monitoramento da estação', level: 1 }, FIND),
@@ -117,8 +123,11 @@ describe('página "Monitoramento da estação"', () => {
       expect(screen.getByRole('heading', { name: section.title, level: 3 })).toBeInTheDocument();
     }
     expect(
-      screen.getByText('Arquivos pessoais ou documentos armazenados no computador;'),
+      screen.getByText(
+        'Arquivos pessoais ou documentos armazenados no computador, fora da verificação de arquivos maliciosos descrita na seção 2, que ocorre na própria estação e não transmite o conteúdo dos arquivos;',
+      ),
     ).toBeInTheDocument();
+    expect(screen.getByText(/^Arquivos maliciosos em pastas de risco:/)).toBeInTheDocument();
     expect(screen.getByText(/artigo 7º, inciso IX/)).toBeInTheDocument();
     expect(screen.queryByText('Rascunho em aprovação')).not.toBeInTheDocument();
     expect(screen.getByText(MOCK_MONITORING_NOTICE.version)).toBeInTheDocument();

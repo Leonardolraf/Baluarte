@@ -88,6 +88,12 @@ services:
       # ela recusa subir sem um DOMINIO_INTERNO próprio. Escrever @empresa.com aqui faria
       # qualquer produção montada só com este arquivo herdar o domínio de um terceiro.
       - DOMINIO_INTERNO=${DOMINIO_INTERNO:-}
+      # W02: procura de malware pelo agente nas pastas de risco das estações (as regras YARA vão
+      # para a estação pelo instalador do agente). AGENTE_MALWARE_PASTAS escolhe do catálogo fixo
+      # (downloads,temp; `nenhuma` desliga) e AGENTE_MALWARE_HASHES soma SHA-256 conhecidos aos que
+      # o ClamAV já deu como ameaça. Vazias, valem o catálogo inteiro e só os SHA-256 do ClamAV.
+      - AGENTE_MALWARE_PASTAS=${AGENTE_MALWARE_PASTAS:-}
+      - AGENTE_MALWARE_HASHES=${AGENTE_MALWARE_HASHES:-}
     # /data guarda só a chave do JWT gerada (jwt-private.pem; o jwt.secret antigo, se houver), os marcadores dos seeds e as senhas do seed:demo
     # (senhas-demo.txt, DT32; os dados ficam no Postgres). Backup do banco (pg_dump) não leva o /data.
     volumes:

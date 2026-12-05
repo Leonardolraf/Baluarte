@@ -1,12 +1,18 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import type { StationDetail, StationPort, StationSoftware, StationVerification } from '@/types';
+import type {
+  StationDetail,
+  StationPort,
+  StationSoftware,
+  StationThreat,
+  StationVerification,
+} from '@/types';
 import { api } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useAsync } from '@/hooks/useAsync';
 import { errorMessage } from '@/lib/errors';
 import { ROUTE_ROLES } from '@/lib/roles';
-import { BugIcon, ShieldIcon } from '@/components/icons';
+import { AlertTriangleIcon, BugIcon, ShieldIcon } from '@/components/icons';
 import { usePagination } from '@/hooks/usePagination';
 import { formatDateTime, formatNumber, formatRelative } from '@/lib/format';
 import {
@@ -16,6 +22,7 @@ import {
   STATION_STATUS_CLASS,
   STATION_STATUS_DOT,
   STATION_STATUS_LABEL,
+  THREAT_DETECTION_LABEL,
 } from '@/lib/stations';
 import {
   Button,
@@ -168,6 +175,87 @@ function PortsTab({ items, collected }: { items: StationPort[]; collected: boole
           )}
         </TBody>
       </Table>
+    </div>
+  );
+}
+
+/**
+ * W02: arquivos maliciosos que o agente achou nas pastas de risco (Downloads e temporários). A
+ * que não aparece mais na última coleta fica listada como "não encontrada": o arquivo pode ter
+ * sido apagado, movido para fora das pastas ou a coleta pode ter falhado (remoção não confirmada).
+ */
+function ThreatsTab({ items }: { items: StationThreat[] | null }) {
+  if (items === null) {
+    return (
+      <p className="text-sm text-slate-500 dark:text-slate-400">
+        O servidor não informou a procura de arquivos maliciosos desta estação.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-slate-600 dark:text-slate-300">
+        O agente verifica só as pastas de downloads e de arquivos temporários. O conteúdo dos arquivos não sai
+        da estação: chegam o caminho, o SHA-256 e a regra que casou.
+      </p>
+      <div className="overflow-x-auto">
+        <Table>
+          <THead>
+            <tr>
+              <Th>Arquivo</Th>
+              <Th>Detecção</Th>
+              <Th>Situação</Th>
+              <Th>Detectado em</Th>
+            </tr>
+          </THead>
+          <TBody>
+            {items.length === 0 ? (
+              <TableEmptyRow colSpan={4}>
+                Nenhum arquivo malicioso encontrado nas pastas de risco.
+              </TableEmptyRow>
+            ) : (
+              items.map((item) => (
+                <Tr key={item.id} data-testid="threat-row">
+                  <Td>
+                    <div className="break-all font-mono text-xs text-ink dark:text-white">{item.path}</div>
+                    <div className="break-all font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      {item.sha256 ? `SHA-256 ${item.sha256}` : 'SHA-256 não informado'}
+                    </div>
+                  </Td>
+                  <Td>
+                    <div>{THREAT_DETECTION_LABEL[item.detection]}</div>
+                    {item.detection !== 'hash' && (
+                      <div className="font-mono text-xs text-slate-500 dark:text-slate-400">{item.rules}</div>
+                    )}
+                  </Td>
+                  <Td>
+                    {item.active ? (
+                      <span className="font-semibold text-red-700 dark:text-red-300">
+                        Presente na última coleta
+                      </span>
+                    ) : (
+                      <span className="text-slate-600 dark:text-slate-300">
+                        Não encontrado na última coleta
+                        {item.removedAt && (
+                          <span className="block text-xs text-slate-500 dark:text-slate-400">
+                            desde {formatDateTime(item.removedAt)} (remoção não confirmada)
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </Td>
+                  <Td className="whitespace-nowrap">
+                    {formatDateTime(item.detectedAt)}
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">
+                      visto por último {formatRelative(item.lastSeenAt)}
+                    </span>
+                  </Td>
+                </Tr>
+              ))
+            )}
+          </TBody>
+        </Table>
+      </div>
     </div>
   );
 }
@@ -334,6 +422,22 @@ export default function StationDetailPage() {
           </span>
         ),
     },
+    {
+      label: 'Arquivos maliciosos',
+      value:
+        station.activeThreats === null ? (
+          <span className="text-slate-500 dark:text-slate-400">Não informado</span>
+        ) : (
+          <span
+            className={`tabular-nums ${station.activeThreats > 0 ? 'font-semibold text-red-700 dark:text-red-300' : ''}`}
+          >
+            {formatNumber(station.activeThreats)} presente{station.activeThreats === 1 ? '' : 's'}
+            {station.threatsTotal
+              ? ` de ${formatNumber(station.threatsTotal)} detectado${station.threatsTotal === 1 ? '' : 's'}`
+              : ''}
+          </span>
+        ),
+    },
     { label: 'Inscrita em', value: formatDateTime(station.enrolledAt) },
     { label: 'Identificador do agente', value: <Mono>{station.identifier}</Mono> },
   ];
@@ -351,7 +455,14 @@ export default function StationDetailPage() {
       count: station.ports.length,
       content: <PortsTab items={station.ports} collected={collected} />,
     },
+    {
+      id: 'threats',
+      label: 'Arquivos maliciosos',
+      count: station.activeThreats ?? undefined,
+      content: <ThreatsTab items={station.threats} />,
+    },
   ];
+  const activeThreats = station.activeThreats ?? 0;
 
   return (
     <div className="space-y-6">
@@ -392,6 +503,25 @@ export default function StationDetailPage() {
           </>
         }
       />
+
+      {activeThreats > 0 && (
+        <div
+          role="alert"
+          data-testid="threat-alert"
+          className="flex items-start gap-3 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-800 ring-1 ring-inset ring-red-600/20 dark:bg-red-950/60 dark:text-red-200 dark:ring-red-500/30"
+        >
+          <AlertTriangleIcon size={18} className="mt-0.5 shrink-0" />
+          <p>
+            <span className="font-semibold">
+              {activeThreats === 1
+                ? '1 arquivo malicioso presente nesta estação.'
+                : `${formatNumber(activeThreats)} arquivos maliciosos presentes nesta estação.`}
+            </span>{' '}
+            Veja a aba “Arquivos maliciosos”: o agente o{activeThreats === 1 ? '' : 's'} encontrou nas pastas
+            de risco na última coleta.
+          </p>
+        </div>
+      )}
 
       <FormErrorBanner message={verifyError} />
       {verification && <VerificationResult result={verification} />}

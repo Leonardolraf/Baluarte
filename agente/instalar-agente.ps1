@@ -31,6 +31,12 @@ Segredo de inscrição (o OSQUERY_ENROLL_SECRET do servidor) como SecureString.
 .PARAMETER Msi
 MSI já baixado (o SHA-256 e a assinatura são conferidos do mesmo jeito).
 
+.PARAMETER Regras
+Pasta com as regras YARA do Baluarte (baluarte_*.yar). Padrão: regras-yara ao lado do script (o
+instalador .exe leva essa pasta) ou, no repositório, antivirus\regras. Elas são juntadas em
+C:\Program Files\osquery\baluarte-yara.yar (W02: o osquery 5.23 só lê regra de arquivo). Sem
+regras, a procura de malware por YARA fica desligada nesta estação; a por SHA-256 segue.
+
 .PARAMETER SomenteConferir
 Não instala nada: baixa (ou usa -Msi), confere hash e assinatura, confere a CA e mostra as flags
 que seriam gravadas. Não precisa de administrador.
@@ -49,6 +55,7 @@ param(
   [string]$CaCert,
   [SecureString]$Segredo,
   [string]$Msi,
+  [string]$Regras,
   [switch]$SomenteConferir
 )
 
@@ -63,6 +70,8 @@ $ArqFlags = Join-Path $Raiz 'osquery.flags'
 $ArqSegredo = Join-Path $Raiz 'baluarte.secret'
 $ArqCa = Join-Path $Raiz 'certs\baluarte-ca.crt'
 $CaDoPacote = Join-Path $Raiz 'certs\certs.pem'
+# W02: o servidor aponta a consulta YARA para este caminho (ARQUIVO_REGRAS_YARA no backend).
+$ArqRegras = Join-Path $Raiz 'baluarte-yara.yar'
 $Servico = 'osqueryd'
 
 function Falhar([string]$Mensagem) { throw "ERRO: $Mensagem" }
@@ -103,6 +112,23 @@ if ($CaCert) {
   $digital = (($sha.ComputeHash($cert.RawData) | ForEach-Object { $_.ToString('X2') }) -join ':')
   Info "CA: $($cert.Subject), válida até $($cert.NotAfter.ToString('yyyy-MM-dd'))"
   Info "  impressão digital SHA-256: $digital (confira com a saída de gerar-certificados.sh)"
+}
+
+# Regras YARA (W02): pasta informada, a do pacote do agente ou a do repositório.
+if (-not $Regras) {
+  foreach ($candidata in @((Join-Path $PSScriptRoot 'regras-yara'), (Join-Path $PSScriptRoot '..\antivirus\regras'))) {
+    if (Test-Path -LiteralPath $candidata -PathType Container) { $Regras = $candidata; break }
+  }
+}
+$TextoRegras = $null
+if ($Regras) {
+  if (-not (Test-Path -LiteralPath $Regras -PathType Container)) { Falhar "pasta de regras não encontrada: $Regras" }
+  $arquivosRegras = @(Get-ChildItem -LiteralPath $Regras -File -Filter 'baluarte_*.yar' | Sort-Object Name)
+  if ($arquivosRegras.Count -eq 0) { Falhar "nenhuma regra baluarte_*.yar em $Regras" }
+  $TextoRegras = ($arquivosRegras | ForEach-Object { [IO.File]::ReadAllText($_.FullName) }) -join "`n"
+  Info "regras YARA do Baluarte: $($arquivosRegras.Count) arquivo(s) de $Regras"
+} else {
+  Info 'AVISO: sem as regras YARA do Baluarte (-Regras): a procura de malware por YARA fica desligada nesta estação; a por SHA-256 segue.'
 }
 
 # Segredo: parâmetro, variável de ambiente ou pergunta. Nunca é impresso.
@@ -195,6 +221,14 @@ try {
     Falhar "sem -CaCert e sem o pacote de autoridades do osquery em $CaDoPacote."
   }
   [IO.File]::WriteAllText($ArqFlags, $Flags, $semBom)
+  # Regras YARA juntas (W02). Sem regras, o arquivo antigo sai: o servidor percebe pela sentinela
+  # que a procura YARA não rodou e não marca nada como fora da coleta.
+  if ($TextoRegras) {
+    [IO.File]::WriteAllText($ArqRegras, $TextoRegras, $semBom)
+    Info "regras YARA em $ArqRegras"
+  } else {
+    Remove-Item -LiteralPath $ArqRegras -Force -ErrorAction SilentlyContinue
+  }
   Info "flags em $ArqFlags (servidor $Servidor, CA $CaFlag); segredo em $ArqSegredo (SYSTEM e Administradores)"
 
   # ---- Serviço ---------------------------------------------------------------------------
