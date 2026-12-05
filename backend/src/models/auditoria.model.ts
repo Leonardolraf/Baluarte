@@ -12,6 +12,8 @@ export type RegistroAuditoria = AuditLog;
 /**
  * Retencao da trilha (RNF-002): registros com mais de 12 meses podem ser apagados por
  * POST /auditoria/retencao. Fixa: a funcao do banco recusa menos que isso.
+ * ATENCAO: o aviso de monitoramento (models/avisoMonitoramento.model.ts, secao 6) escreve este
+ * prazo; mudar o valor muda o texto do aviso e exige VERSAO_AVISO e HASH_TEXTO_AVISO novos.
  */
 export const RETENCAO_MESES = 12;
 

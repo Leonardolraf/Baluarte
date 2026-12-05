@@ -9,6 +9,7 @@ import {
   intervaloDaCategoriaNoBase,
   type CategoriaQuery,
 } from './agente.model.js';
+import { RETENCAO_MESES } from './auditoria.model.js';
 
 // Model do aviso de monitoramento da estacao (B18, RNF-006, LGPD): o texto que explica ao
 // colaborador o que o agente osquery coleta, a versao desse texto e as regras zod das rotas
@@ -27,8 +28,11 @@ import {
 // valor entregue ao agente como schedule_splay_percent). Historico: 2026-10-08 rascunho publicado na demo; 2026-10-10 texto
 // aprovado em 10/10; 2026-10-19 texto aprovado pelo Leo; 2026-12-04 RASCUNHO do W02 (procura de
 // malware nas pastas de risco): o texto de 19/10 com o item "Arquivos maliciosos em pastas de
-// risco" na secao 2 e os ajustes que ele exige nas secoes 1, 3, 4 e 6. Ainda NAO aprovado: so o
-// Leo aprova texto de LGPD (AVISO_RASCUNHO = true ate la).
+// risco" na secao 2 e os ajustes que ele exige nas secoes 1, 3, 4 e 6; 2026-12-05 texto do W02
+// revisado contra o codigo e PUBLICADO com a autorizacao do Leo em 05/12/2026 ("pode fazer tudo
+// isso"): subpastas incluidas, o caminho pode conter o nome da pasta do usuario, a lista de
+// SHA-256 vem do Baluarte ou da equipe de seguranca, os alertas nao levam o caminho e a trilha
+// de auditoria guarda a deteccao (so o Administrador ve, RETENCAO_MESES no minimo).
 //
 // AO TROCAR O TEXTO (checklist): (1) VERSAO_AVISO nova (a ciencia e por versao: todos voltam a
 // ser barrados pelo gate ate ler e registrar de novo); (2) HASH_TEXTO_AVISO novo (o teste
@@ -52,9 +56,10 @@ export type CienciaMonitoramento = MonitoringAcknowledgement;
 /**
  * Versao do texto em vigor. Mudou o texto, mudou a versao (a ciencia antiga nao vale para a nova).
  * 2026-10-08 rascunho da demo; 2026-10-10 texto aprovado em 10/10; 2026-10-19 texto do Leo;
- * 2026-12-04 rascunho do W02 (malware nas pastas de risco), aguardando a aprovacao do Leo.
+ * 2026-12-04 rascunho do W02 (malware nas pastas de risco); 2026-12-05 texto do W02 revisado e
+ * publicado com a autorizacao do Leo em 05/12/2026.
  */
-export const VERSAO_AVISO = '2026-12-04';
+export const VERSAO_AVISO = '2026-12-05';
 
 /**
  * SHA-256 do texto servido nesta versao (serializarTextoAviso(TEXTO_AVISO)). Fecha por
@@ -62,13 +67,13 @@ export const VERSAO_AVISO = '2026-12-04';
  * frequencia, que sai do agendamento da coleta), tests/unidade/hash-aviso.test.ts falha ate
  * VERSAO_AVISO e esta constante serem atualizadas juntas.
  */
-export const HASH_TEXTO_AVISO = '39cc606909362effcb41998322cd93ecef60243b220fe66aeef0f3016615d5dc';
+export const HASH_TEXTO_AVISO = 'f118bca1982445f449bc76288bba391fb1bb9dfa3b05d9ce89f8369b36ea6d36';
 
 /**
- * O texto em vigor ainda nao foi aprovado? true: o texto de 2026-12-04 (W02) e rascunho. So o Leo
- * aprova texto de LGPD; com a aprovacao, false (o texto nao muda, entao a versao tambem nao).
+ * O texto em vigor ainda nao foi aprovado? false: o texto de 2026-12-05 (W02) foi autorizado pelo
+ * Leo em 05/12/2026. So o Leo aprova texto de LGPD; texto novo sem aprovacao volta a true.
  */
-export const AVISO_RASCUNHO = true;
+export const AVISO_RASCUNHO = false;
 
 /** Secao do aviso: paragrafos, a lista de itens (quando ha) e observacoes depois da lista. */
 export interface SecaoAviso {
@@ -125,7 +130,7 @@ export const TEXTO_AVISO: TextoAviso = {
         `Programas instalados: nome, versão e a identificação de origem de cada software — o fornecedor, o mantenedor do pacote ou o identificador do aplicativo, conforme o sistema operacional do equipamento. Em sistemas baseados em Debian, também é coletado o pacote de origem (nome e, quando diferente, versão). A coleta ocorre a cada ${frequenciaEmProducao('programas')}.`,
         `Sistema operacional: nome, versão, número de compilação (build) e plataforma do sistema operacional utilizado. A verificação ocorre a cada ${frequenciaEmProducao('sistema')}.`,
         `Portas de rede: as portas abertas, o protocolo e o endereço de escuta, e o nome do processo associado a cada uma — apenas o nome do processo, sem o caminho do arquivo nem a linha de comando —, permitindo identificar serviços potencialmente expostos. A verificação ocorre a cada ${frequenciaEmProducao('portas')}.`,
-        `Arquivos maliciosos em pastas de risco: o agente verifica, na própria estação de trabalho, os arquivos das pastas de downloads e de arquivos temporários — nunca o disco inteiro —, comparando-os com as regras de detecção do Baluarte (regras YARA) e com a lista de impressões digitais (SHA-256) de arquivos já identificados como maliciosos pela organização. Arquivos maiores que ${TAMANHO_MAXIMO_ARQUIVO_MALWARE / (1024 * 1024)} MB não são verificados. O conteúdo dos arquivos não é enviado ao Baluarte: somente quando há detecção são transmitidos o caminho do arquivo, a sua impressão digital (SHA-256) e o nome da regra que o identificou. A verificação ocorre a cada ${frequenciaEmProducao('arquivos')}.`,
+        `Arquivos maliciosos em pastas de risco: o agente verifica, na própria estação de trabalho, os arquivos das pastas de downloads e de arquivos temporários, incluindo as subpastas — nunca o disco inteiro —, comparando-os com as regras de detecção do Baluarte (regras YARA) e com a lista de impressões digitais (SHA-256) de arquivos já identificados como maliciosos pelo Baluarte ou pela equipe de segurança. Arquivos maiores que ${TAMANHO_MAXIMO_ARQUIVO_MALWARE / (1024 * 1024)} MB não são verificados. O conteúdo dos arquivos não é enviado ao Baluarte: somente quando há detecção são transmitidos o caminho do arquivo, que pode conter o nome da pasta do usuário, a sua impressão digital (SHA-256) e o nome da regra que o identificou. A verificação ocorre a cada ${frequenciaEmProducao('arquivos')}.`,
         'Identificação do equipamento: nome da estação de trabalho e identificador técnico utilizado para distinguir o dispositivo dentro da plataforma.',
         'Informações de comunicação: data e horário do último contato realizado entre o agente e o Baluarte, utilizados para acompanhar a conectividade do equipamento.',
       ],
@@ -174,6 +179,7 @@ export const TEXTO_AVISO: TextoAviso = {
         'O Administrador possui acesso às informações de monitoramento e aos recursos necessários à administração da plataforma.',
         'O Analista pode consultar os inventários, acompanhar vulnerabilidades e executar as atividades de análise de segurança previstas para seu perfil.',
         'O Colaborador não possui permissão para consultar os inventários técnicos das estações de trabalho.',
+        'Os alertas automáticos sobre arquivos maliciosos detectados nas estações são destinados somente a Administradores e Analistas e informam apenas o nome da estação e a regra de detecção, sem o caminho do arquivo.',
         'Essas restrições são aplicadas por mecanismos de controle de acesso baseados em funções (RBAC), com o objetivo de impedir o acesso a recursos incompatíveis com as permissões atribuídas a cada usuário.',
         'O tratamento das informações deve observar os princípios da necessidade, finalidade, segurança e prevenção previstos na legislação de proteção de dados pessoais.',
       ],
@@ -187,6 +193,7 @@ export const TEXTO_AVISO: TextoAviso = {
         'O Baluarte mantém o inventário técnico mais recente de cada estação monitorada. A cada nova coleta, as informações correspondentes são atualizadas, substituindo os dados anteriores do inventário.',
         'As vulnerabilidades identificadas a partir dessas informações geram registros de segurança, denominados achados, que são conservados para acompanhamento e histórico. Quando tratados, os achados passam a constar como resolvidos ou como risco aceito; eles não são excluídos automaticamente pela plataforma.',
         'Os arquivos maliciosos detectados nas estações também geram registros de segurança, com o caminho do arquivo, a sua impressão digital (SHA-256) e a regra de detecção. Quando um arquivo deixa de aparecer nas verificações, o registro é mantido e passa a constar como não encontrado na última coleta.',
+        `Cada detecção, e cada arquivo que deixa de ser encontrado, também é anotado na trilha de auditoria da plataforma, com o caminho do arquivo, a sua impressão digital (SHA-256) e a regra de detecção. A trilha de auditoria é acessível somente ao Administrador, e seus registros são conservados por no mínimo ${RETENCAO_MESES} meses.`,
         'Os registros de ciência deste aviso são tratados separadamente do inventário técnico, para permitir a comprovação de que o colaborador recebeu as informações relativas ao monitoramento.',
         'Os dados deverão ser conservados somente pelo período necessário às finalidades informadas e às obrigações legais aplicáveis, observados os critérios de retenção da organização.',
       ],
