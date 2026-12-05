@@ -2,6 +2,24 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-04 — E-mail transacional pelo SendGrid (W08)
+
+O DRS previa o SendGrid em produção. A Email Policy da Twilio (09/04/2026) proíbe *"simulated
+phishing"* sem exceção para treinamento. Por isso entrou um transporte `sendgrid` só para os
+e-mails de conta. `enviarEmail(email, { transacional })`: convite, redefinição e aviso de senha
+alterada são marcados como transacionais, e o e-mail da campanha é marcado `transacional: false`
+e nunca vai ao SendGrid, nem com a chave definida. O padrão (sem marca) também não vai.
+- API HTTP v3, só texto, rastreamento de clique e abertura desligado (os links de token não passam
+  pelo domínio do SendGrid), tempo limite de 10 s, falha vira `false` e não derruba a operação, e
+  o log sai sem a chave e sem o corpo.
+- `SENDGRID_API_KEY` só no ambiente. `SENDGRID_REMETENTE` separado do `EMAIL_REMETENTE`, porque o
+  SMTP do Gmail, que segue com a campanha, só envia como a própria conta.
+- Testes: `tests/unidade/email-sendgrid.test.ts` (10, contra um SendGrid falso em HTTP local) e um
+  caso em `tests/campanha-email.test.ts` (convite transacional, campanha não). O `helpers.ts` apaga
+  a chave e a URL.
+- README: autenticação do domínio (SPF por `CNAME` de retorno, DKIM `s1`/`s2`, DMARC começando em
+  `p=none`). Nada foi ativado: falta a conta, a chave e o domínio, que são do dono do projeto.
+
 ## 2026-11-25 — CI no GitHub Actions (B41) e Postgres 17 nos testes (B37)
 
 - **CI (B41):** `.github/workflows/ci.yml`, em todo pull request para a `main` e todo push nela.

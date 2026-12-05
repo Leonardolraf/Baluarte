@@ -297,3 +297,14 @@ describe('link e reporte pelo token do e-mail', () => {
     assert.equal(evento.reportouEm, null);
   });
 });
+
+describe('W08: finalidade do e-mail (o SendGrid só leva transacional)', () => {
+  it('convite sai marcado como transacional; o e-mail da campanha, nunca', async () => {
+    const convite = caixaDeSaida.find((e) => e.para === ana.email && /definir-senha\?token=/.test(e.texto));
+    assert.ok(convite, 'esperava o convite da ana na caixa de saída');
+    assert.equal(convite.transacional, true);
+    const { emails } = await criarCampanha('urgencia', [ana.email, bruno.email]);
+    assert.equal(emails.length, 2);
+    for (const e of emails) assert.equal(e.transacional, false, `e-mail de campanha marcado como transacional: ${e.para}`);
+  });
+});
