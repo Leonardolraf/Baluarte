@@ -963,6 +963,45 @@ export interface StationEnrollmentListResponse {
   total: number;
 }
 
+// ---- Tokens da API externa (W03, US-014) ------------------------------------
+
+/** Escopos de leitura da API externa (/api/v1), os mesmos do servidor. */
+export type ApiTokenScope = 'vulnerabilidades' | 'ativos' | 'dashboard' | 'campanhas';
+
+/** Estado do token, derivado pelo servidor; o token em si nunca volta na lista. */
+export type ApiTokenState = 'active' | 'expired' | 'revoked' | 'unknown';
+
+/** O que o Administrador informa ao gerar um token. */
+export interface ApiTokenInput {
+  description: string;
+  scopes: ApiTokenScope[];
+  validityDays: number;
+}
+
+/** Linha da lista de tokens (sem o token nem o hash). */
+export interface ApiToken {
+  id: string;
+  description: string;
+  scopes: ApiTokenScope[];
+  /** Últimos 8 caracteres, para reconhecer o token. */
+  lastChars: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  revokedAt: string | null;
+  state: ApiTokenState;
+}
+
+/** Resposta da geração: o único momento em que o token aparece em claro. */
+export interface ApiTokenIssued extends Omit<ApiToken, 'lastUsedAt' | 'revokedAt' | 'state'> {
+  token: string;
+}
+
+export interface ApiTokenListResponse {
+  items: ApiToken[];
+  total: number;
+}
+
 /**
  * Por que a cadeia de hash quebrou: registro sem hash, conteúdo que não confere com o hash
  * gravado, ou elo (hash anterior) que não aponta para o registro anterior.

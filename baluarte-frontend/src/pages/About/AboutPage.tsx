@@ -104,6 +104,7 @@ const AREA_LABEL: Record<Area, string> = {
   trainings: 'Colaboradores treinados',
   users: 'Usuários',
   audit: 'Trilha de auditoria',
+  integrations: 'Integrações (tokens da API externa)',
   settings: 'Configurações',
   monitoring: 'Aviso de monitoramento',
 };
@@ -119,6 +120,7 @@ const AREAS: readonly Area[] = [
   'trainings',
   'users',
   'audit',
+  'integrations',
   'settings',
   'monitoring',
 ];

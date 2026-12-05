@@ -32,6 +32,10 @@ export const AUDIT_ACTION_LABEL: Record<string, string> = {
   INSCREVER_ESTACAO: 'Estação inscrita',
   APLICAR_RETENCAO_AUDITORIA: 'Retenção da auditoria aplicada',
   REGISTRAR_CIENCIA_MONITORAMENTO: 'Ciência do aviso de monitoramento',
+  CRIAR_TOKEN_API: 'Token da API externa gerado',
+  USAR_TOKEN_API: 'Acesso pela API externa',
+  TOKEN_API_RECUSADO: 'Token da API externa recusado',
+  REVOGAR_TOKEN_API: 'Token da API externa revogado',
 };
 
 /** Rótulo da ação; código desconhecido vira "Coletar inventario" a partir de `COLETAR_INVENTARIO`. */

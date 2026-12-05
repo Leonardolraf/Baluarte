@@ -31,6 +31,8 @@ export const ROUTE_ROLES = {
   stations: ['admin', 'analyst'],
   /** Código de vínculo do instalador (#9): POST/GET/DELETE /estacoes/vinculos só para Administrador. */
   stationEnrollment: ['admin'],
+  /** Tokens da API externa (W03, US-014): /tokens-api só para Administrador. */
+  integrations: ['admin'],
   /** Análise de arquivos (B05): aberta aos três perfis; o colaborador só vê as próprias análises. */
   files: ['admin', 'analyst', 'collaborator'],
   training: ['admin', 'analyst', 'collaborator'],

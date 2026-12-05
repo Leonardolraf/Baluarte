@@ -1157,6 +1157,72 @@ describe('realApi — código de vínculo da estação (#9)', () => {
   });
 });
 
+describe('realApi — tokens da API externa (W03)', () => {
+  const linha = {
+    id: 'tok-1',
+    descricao: 'Integração SIEM',
+    escopos: ['vulnerabilidades', 'dashboard', 'usuarios'],
+    finalToken: 'abcd1234',
+    criadoEm: '2026-12-04T13:00:00.000Z',
+    expiraEm: '2027-03-04T13:00:00.000Z',
+    ultimoUsoEm: null,
+    revogadoEm: null,
+    estado: 'ativo',
+  };
+
+  it('gera em POST /tokens-api com descrição aparada, escopos e validade', async () => {
+    on(
+      'POST /tokens-api',
+      ok({
+        id: 'tok-1',
+        token: 'blt_api_x.y.zabcd1234',
+        finalToken: 'abcd1234',
+        descricao: 'Integração SIEM',
+        escopos: ['vulnerabilidades'],
+        criadoEm: linha.criadoEm,
+        expiraEm: linha.expiraEm,
+      }),
+    );
+    const issued = await realApi.createApiToken({
+      description: ' Integração SIEM ',
+      scopes: ['vulnerabilidades'],
+      validityDays: 90,
+    });
+    expect(issued).toMatchObject({ id: 'tok-1', token: 'blt_api_x.y.zabcd1234', lastChars: 'abcd1234' });
+    expect(body()).toEqual({ descricao: 'Integração SIEM', escopos: ['vulnerabilidades'], validadeDias: 90 });
+  });
+
+  it('lista em GET /tokens-api; estado e escopo desconhecidos não viram conhecidos', async () => {
+    on('GET /tokens-api', {
+      status: 200,
+      data: {
+        status: 'sucesso',
+        dados: [linha, { ...linha, id: 'tok-2', estado: 'suspenso' }],
+        resumo: { total: 2, pagina: 1, tamanho: 50 },
+      },
+    });
+    const list = await realApi.listApiTokens();
+    expect(list.total).toBe(2);
+    expect(list.items[0]).toMatchObject({
+      state: 'active',
+      scopes: ['vulnerabilidades', 'dashboard'],
+      lastUsedAt: null,
+    });
+    expect(list.items[1].state).toBe('unknown');
+    expect(calls[calls.length - 1]?.params).toEqual({ pagina: '1', tamanho: '50' });
+  });
+
+  it('revoga em DELETE /tokens-api/:id e propaga o 409 de token já revogado', async () => {
+    on('DELETE /tokens-api/tok-1', { status: 200, data: { status: 'sucesso', mensagem: 'ok' } });
+    await expect(realApi.revokeApiToken('tok-1')).resolves.toBeUndefined();
+    on('DELETE /tokens-api/tok-1', fail(409, 'TOKEN_API_JA_REVOGADO', 'Token já revogado'));
+    expect(await rejection(realApi.revokeApiToken('tok-1'))).toMatchObject({
+      status: 409,
+      code: 'TOKEN_API_JA_REVOGADO',
+    });
+  });
+});
+
 describe('realApi — aviso de monitoramento da estação (B18)', () => {
   const aviso = {
     versao: '2026-10-08',

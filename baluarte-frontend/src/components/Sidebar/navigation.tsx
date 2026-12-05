@@ -9,6 +9,7 @@ import {
   EyeIcon,
   FileScanIcon,
   GraduationIcon,
+  KeyIcon,
   MailIcon,
   MonitorIcon,
   PlusIcon,
@@ -136,6 +137,13 @@ export const NAV_GROUPS: NavGroup[] = [
         label: 'Auditoria',
         icon: <ClockIcon />,
         roles: ROUTE_ROLES.audit,
+      },
+      {
+        to: '/integrations',
+        description: 'Tokens de acesso da API externa para SIEM, planilhas e scripts',
+        label: 'Integrações',
+        icon: <KeyIcon />,
+        roles: ROUTE_ROLES.integrations,
       },
       {
         to: '/settings',

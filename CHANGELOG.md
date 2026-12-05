@@ -2,6 +2,43 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — API REST externa com token de acesso (W03, US-014)
+
+O Administrador gera tokens para integrações (SIEM, planilhas, scripts) lerem o Baluarte sem a
+sessão de um usuário, como pede a US-014 / RF15 do DRS. Contrato em `docs/api-externa.openapi.json`.
+
+- **Banco:** migration `20261204130000_token_api_externa`, só aditiva. Cria a tabela `ApiToken` (hash SHA-256, os últimos 8
+  caracteres, descrição, escopos, criação, validade, último uso e revogação) e a `ApiTokenEvento`, o contador dos limites. Tem CHECK
+  de escopos (a lista do model), descrição, hash, validade e revogação, RLS sem políticas e REVOKE de
+  `anon`/`authenticated` (DT13). `migrate diff` sem diferenças.
+- **Gerenciamento (só Administrador):** `POST/GET /tokens-api` e `DELETE /tokens-api/:id`, com no máximo 20
+  ativos ao mesmo tempo (contagem e INSERT atrás da mesma trava). O token aparece uma única vez.
+- **Token:** JWT HS256 com prefixo `blt_api_`, `jti`, `aud` e `iss` próprios. É assinado com um HMAC derivado da
+  chave privada do JWT da sessão (W07), sem variável nova, e nunca com a própria chave da sessão: a sessão só aceita
+  RS256 com `kid` conhecido. Trocar a chave privada do JWT invalida os tokens de API, que precisam ser gerados de novo. O hash no banco decide: revogado, expirado ou
+  desconhecido dão 401, com o corpo do DRS `{ error: "Token inválido ou expirado.", code: 401 }`.
+- **API externa:** `GET /api/v1/vulnerabilidades`, `/v1/ativos`, `/v1/dashboard` e `/v1/campanhas`, só
+  leitura e por escopo. Reaproveitam as leituras do painel (mesmos filtros e envelope). As campanhas saem só com
+  métricas agregadas. Sessão e token de API não se substituem.
+- **Limites (DT09):** 60 requisições por minuto por token, reservadas antes da leitura (`429 LIMITE_TOKEN_API`).
+  Recusas entram na auditoria até 20 por minuto por IP, porque o `AuditLog` é só inserção.
+- **Auditoria:** `CRIAR_TOKEN_API`, `USAR_TOKEN_API` (final do token, endpoint, IP), `TOKEN_API_RECUSADO`
+  (com o motivo) e `REVOGAR_TOKEN_API`, com rótulos na tela de auditoria.
+- **Frontend:** tela **Integrações** (`/integrations`, item no menu Administração, só Administrador). Tem o
+  formulário de descrição, escopos e validade (30/90/180/365 dias) e um modal com o token, o botão de cópia e o aviso
+  "Salve este token agora...". A lista mostra descrição, escopos, final, estado, criação, último uso e validade.
+  A revogação passa por um modal de confirmação e mostra a mensagem do DRS. A camada mock segue as mesmas regras.
+- **Testes:** `backend/tests/token-api.test.ts` (17, integração: os quatro cenários do DRS, RBAC,
+  validação, teto), `backend/tests/seguranca/token-api-ataques.test.ts` (15, pentest: sessão no lugar do
+  token e o contrário, token forjado com a chave da sessão, `alg none`, aud/iss trocados, jti válido com outro
+  conteúdo, expirado, rajada paralela contra os três limites, cache e vazamento na trilha) e
+  `backend/tests/unidade/token-api.test.ts` (unidade: model, chave separada, introspecção do router, OpenAPI
+  contra as rotas e escopos contra a CHECK). O gate de ciência (`tests/unidade/ciencia-aviso.test.ts`)
+  reconhece o terceiro tipo de autenticação. No frontend: `src/__tests__/integrations.test.tsx` (7),
+  3 em `realApi.test.ts` e `e2e/integrations.spec.ts` (2, Playwright mock). Medido em 05/12/2026 na
+  branch, sobre a `main` com o W07 (`d34a845`): backend 1227/1227, Vitest 779/779 e Playwright mock no
+  Chrome desktop com 60 passados e 14 pulados (as capturas de referência).
+- **Release na VM:** só `prisma migrate deploy` (a migration é aditiva). Nenhuma variável nova nem serviço novo.
 ## 2026-12-04 — JWT assinado com RS256 (W07)
 
 O DRS pede RS256 e o build entregue (`a7ee5f4`) assinava com HS256 e o `JWT_SECRET`. Agora o

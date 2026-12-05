@@ -31,6 +31,7 @@ const TrainedCollaboratorsPage = lazy(() => import('@/pages/Training/TrainedColl
 const UserManagementPage = lazy(() => import('@/pages/Users/UserManagementPage'));
 const UserFormPage = lazy(() => import('@/pages/Users/UserFormPage'));
 const AuditLogPage = lazy(() => import('@/pages/Audit/AuditLogPage'));
+const IntegrationsPage = lazy(() => import('@/pages/Integrations/IntegrationsPage'));
 const SettingsPage = lazy(() => import('@/pages/Settings/SettingsPage'));
 const MonitoringNoticePage = lazy(() => import('@/pages/Monitoring/MonitoringNoticePage'));
 
@@ -56,7 +57,7 @@ function NotFound() {
  *  - Protegidas (qualquer perfil): /dashboard, /files, /training/:id, /settings, /monitoring
  *  - Admin + Analista: /vulnerabilities[/:id], /assets[/new], /scans, /stations[/:id], /trainings,
  *    /campaigns[/new|/:id]
- *  - Admin: /users, /users/new, /users/:id/edit, /audit
+ *  - Admin: /users, /users/new, /users/:id/edit, /audit, /integrations
  */
 export const routes: RouteObject[] = [
   {
@@ -154,6 +155,11 @@ export const routes: RouteObject[] = [
           {
             element: <ProtectedRoute roles={ROUTE_ROLES.audit} />,
             children: [{ path: '/audit', element: page(<AuditLogPage />) }],
+          },
+          {
+            // Tokens da API externa (W03, US-014): só Administrador.
+            element: <ProtectedRoute roles={ROUTE_ROLES.integrations} />,
+            children: [{ path: '/integrations', element: page(<IntegrationsPage />) }],
           },
           { path: '*', element: <NotFound /> },
         ],
