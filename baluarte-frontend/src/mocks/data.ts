@@ -2460,8 +2460,8 @@ export function buildMockStations(nowMs: number = Date.now()): MockStation[] {
 // demonstração em modo mock. O teste backend/tests/aviso-monitoramento.test.ts compara esta
 // cópia com o texto servido pela API: mudou lá, muda aqui.
 export const MOCK_MONITORING_NOTICE: Omit<MonitoringNotice, 'acknowledged' | 'acknowledgedAt'> = {
-  version: '2026-12-04',
-  draft: true,
+  version: '2026-12-05',
+  draft: false,
   title: 'Aviso de Monitoramento das Estações de Trabalho e Tratamento de Dados',
   intro:
     'Este aviso descreve o monitoramento técnico das estações de trabalho pela plataforma Baluarte e o tratamento dos dados coletados. O reconhecimento deste aviso é condição para a utilização da plataforma: enquanto a ciência não for registrada, o acesso aos recursos do sistema permanece bloqueado.',
@@ -2489,7 +2489,7 @@ export const MOCK_MONITORING_NOTICE: Omit<MonitoringNotice, 'acknowledged' | 'ac
         'Programas instalados: nome, versão e a identificação de origem de cada software — o fornecedor, o mantenedor do pacote ou o identificador do aplicativo, conforme o sistema operacional do equipamento. Em sistemas baseados em Debian, também é coletado o pacote de origem (nome e, quando diferente, versão). A coleta ocorre a cada 1 hora.',
         'Sistema operacional: nome, versão, número de compilação (build) e plataforma do sistema operacional utilizado. A verificação ocorre a cada 6 horas.',
         'Portas de rede: as portas abertas, o protocolo e o endereço de escuta, e o nome do processo associado a cada uma — apenas o nome do processo, sem o caminho do arquivo nem a linha de comando —, permitindo identificar serviços potencialmente expostos. A verificação ocorre a cada 15 minutos.',
-        'Arquivos maliciosos em pastas de risco: o agente verifica, na própria estação de trabalho, os arquivos das pastas de downloads e de arquivos temporários — nunca o disco inteiro —, comparando-os com as regras de detecção do Baluarte (regras YARA) e com a lista de impressões digitais (SHA-256) de arquivos já identificados como maliciosos pela organização. Arquivos maiores que 50 MB não são verificados. O conteúdo dos arquivos não é enviado ao Baluarte: somente quando há detecção são transmitidos o caminho do arquivo, a sua impressão digital (SHA-256) e o nome da regra que o identificou. A verificação ocorre a cada 2 horas.',
+        'Arquivos maliciosos em pastas de risco: o agente verifica, na própria estação de trabalho, os arquivos das pastas de downloads e de arquivos temporários, incluindo as subpastas — nunca o disco inteiro —, comparando-os com as regras de detecção do Baluarte (regras YARA) e com a lista de impressões digitais (SHA-256) de arquivos já identificados como maliciosos pelo Baluarte ou pela equipe de segurança. Arquivos maiores que 50 MB não são verificados. O conteúdo dos arquivos não é enviado ao Baluarte: somente quando há detecção são transmitidos o caminho do arquivo, que pode conter o nome da pasta do usuário, a sua impressão digital (SHA-256) e o nome da regra que o identificou. A verificação ocorre a cada 2 horas.',
         'Identificação do equipamento: nome da estação de trabalho e identificador técnico utilizado para distinguir o dispositivo dentro da plataforma.',
         'Informações de comunicação: data e horário do último contato realizado entre o agente e o Baluarte, utilizados para acompanhar a conectividade do equipamento.',
       ],
@@ -2538,6 +2538,7 @@ export const MOCK_MONITORING_NOTICE: Omit<MonitoringNotice, 'acknowledged' | 'ac
         'O Administrador possui acesso às informações de monitoramento e aos recursos necessários à administração da plataforma.',
         'O Analista pode consultar os inventários, acompanhar vulnerabilidades e executar as atividades de análise de segurança previstas para seu perfil.',
         'O Colaborador não possui permissão para consultar os inventários técnicos das estações de trabalho.',
+        'Os alertas automáticos sobre arquivos maliciosos detectados nas estações são destinados somente a Administradores e Analistas e informam apenas o nome da estação e a regra de detecção, sem o caminho do arquivo.',
         'Essas restrições são aplicadas por mecanismos de controle de acesso baseados em funções (RBAC), com o objetivo de impedir o acesso a recursos incompatíveis com as permissões atribuídas a cada usuário.',
         'O tratamento das informações deve observar os princípios da necessidade, finalidade, segurança e prevenção previstos na legislação de proteção de dados pessoais.',
       ],
@@ -2551,6 +2552,7 @@ export const MOCK_MONITORING_NOTICE: Omit<MonitoringNotice, 'acknowledged' | 'ac
         'O Baluarte mantém o inventário técnico mais recente de cada estação monitorada. A cada nova coleta, as informações correspondentes são atualizadas, substituindo os dados anteriores do inventário.',
         'As vulnerabilidades identificadas a partir dessas informações geram registros de segurança, denominados achados, que são conservados para acompanhamento e histórico. Quando tratados, os achados passam a constar como resolvidos ou como risco aceito; eles não são excluídos automaticamente pela plataforma.',
         'Os arquivos maliciosos detectados nas estações também geram registros de segurança, com o caminho do arquivo, a sua impressão digital (SHA-256) e a regra de detecção. Quando um arquivo deixa de aparecer nas verificações, o registro é mantido e passa a constar como não encontrado na última coleta.',
+        'Cada detecção, e cada arquivo que deixa de ser encontrado, também é anotado na trilha de auditoria da plataforma, com o caminho do arquivo, a sua impressão digital (SHA-256) e a regra de detecção. A trilha de auditoria é acessível somente ao Administrador, e seus registros são conservados por no mínimo 12 meses.',
         'Os registros de ciência deste aviso são tratados separadamente do inventário técnico, para permitir a comprovação de que o colaborador recebeu as informações relativas ao monitoramento.',
         'Os dados deverão ser conservados somente pelo período necessário às finalidades informadas e às obrigações legais aplicáveis, observados os critérios de retenção da organização.',
       ],
@@ -2608,6 +2610,6 @@ export interface MockMonitoringAcknowledgement {
 export const MOCK_MONITORING_ACKS: MockMonitoringAcknowledgement[] = [
   // u-000 (Administrador) já leu a versão em vigor; u-003 ficou numa anterior de propósito, que
   // é a situação medida em produção em 19/10/2026: ciência antiga NÃO vale para o gate.
-  { id: 'ack-001', userId: 'u-000', version: '2026-12-04', acknowledgedAt: '2026-12-04T12:10:00.000Z' },
+  { id: 'ack-001', userId: 'u-000', version: '2026-12-05', acknowledgedAt: '2026-12-05T12:10:00.000Z' },
   { id: 'ack-002', userId: 'u-003', version: '2026-10-10', acknowledgedAt: '2026-10-10T13:42:00.000Z' },
 ];

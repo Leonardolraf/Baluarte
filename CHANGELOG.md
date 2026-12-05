@@ -2,6 +2,41 @@
 
 > Histórico do que foi construído no repositório de código, do commit inicial até hoje. Para o que falta e o roteiro futuro, ver [`backend/PLANO.md`](backend/PLANO.md). Para como rodar cada peça, ver [`README.md`](README.md).
 
+## 2026-12-05 — Aviso de monitoramento do W02 publicado (versão `2026-12-05`)
+
+- **Aprovação:** o Leo autorizou a publicação em 05/12/2026 ("pode fazer tudo isso", respondendo
+  ao item "aprovar o texto novo do aviso de monitoramento"). `AVISO_RASCUNHO = false`.
+- **Revisão contra o código antes de publicar:** cada afirmação do rascunho `2026-12-04` foi
+  conferida com `consultasMalware`, `PASTAS_RISCO`, `registrarDeteccoes`, os alertas do W04, a
+  trilha de auditoria e a segunda opinião do VirusTotal. O rascunho dizia a verdade, mas calava
+  três coisas, e o texto publicado passa a dizê-las:
+  - a verificação entra nas **subpastas** de Downloads e dos temporários (o padrão `%%` do
+    osquery desce em qualquer profundidade);
+  - o **caminho** transmitido pode conter o nome da pasta do usuário (`C:\Users\<nome>\...`);
+  - cada detecção e cada arquivo que deixa de ser encontrado vão também para a **trilha de
+    auditoria**, com caminho, SHA-256 e regra, que só o Administrador lê e que guarda os
+    registros por no mínimo `RETENCAO_MESES` (12) meses. O prazo sai da constante, não é digitado.
+  - Duas precisões: a lista de SHA-256 vem "do Baluarte ou da equipe de segurança" (os veredictos
+    `AMEACA` do ClamAV e `AGENTE_MALWARE_HASHES`), no lugar de "pela organização"; e a seção 5 diz
+    que os alertas automáticos dessas detecções vão só a Administradores e Analistas e levam o nome
+    da estação e a regra, sem o caminho.
+  - Conferido e sem mudança: frequência de 2 horas (sai de `intervaloDaCategoriaNoBase`), limite de
+    50 MB, filtro na estação, só caminho + SHA-256 + regra saem, registro mantido como "não
+    encontrado na última coleta". Nada da procura de malware vai ao VirusTotal: ele só recebe o
+    SHA-256 de arquivo enviado pelo portal (B20).
+- **Versão nova `2026-12-05`:** o texto mudou em relação ao rascunho, então a versão também
+  (`HASH_TEXTO_AVISO` novo). **Consequência:** todas as contas voltam ao `403
+  CIENCIA_AVISO_PENDENTE` até registrar a ciência em `/monitoring`, inclusive as de
+  administração. É o comportamento do gate (B18).
+- **Mock e testes:** `MOCK_MONITORING_NOTICE` com a cópia literal (versão, `draft: false` e a
+  ciência de demonstração `ack-001` na versão nova); `tests/aviso-monitoramento.test.ts` fixa a
+  versão `2026-12-05` aprovada e passa a exigir os trechos novos (subpastas, nome da pasta do
+  usuário, alertas sem o caminho, trilha de auditoria).
+- **Fora deste PR:** os termos do instalador `.exe` seguem com o texto de 04/12, ainda como
+  rascunho. Eles não citam as subpastas nem o caminho com o nome do usuário, e a finalidade, no
+  item 4, não fala de arquivos maliciosos. O texto oficial em caso de divergência é o aviso da
+  plataforma, como diz o item 6 dos termos.
+
 ## 2026-12-05 — Cancelar e repetir varredura web (W09)
 
 - **API:** `POST /scans/:id/cancelar` e `POST /scans/:id/repetir` (Administrador e Analista).

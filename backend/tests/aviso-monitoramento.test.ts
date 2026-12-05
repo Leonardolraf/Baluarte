@@ -93,9 +93,9 @@ describe('GET /monitoramento/aviso', () => {
       assert.equal(r.status, 200, JSON.stringify(r.body));
       const d = r.body.dados;
       assert.equal(d.versao, VERSAO_AVISO);
-      // W02 (2026-12-04): texto ainda em rascunho, aguardando a aprovação do Leo.
+      // W02 (2026-12-05): texto publicado com a autorização do Leo em 05/12/2026.
       assert.equal(d.rascunho, AVISO_RASCUNHO);
-      assert.equal(d.rascunho, true);
+      assert.equal(d.rascunho, false);
       assert.equal(d.titulo, TEXTO_AVISO.titulo);
       assert.equal(d.introducao, TEXTO_AVISO.introducao);
       assert.deepEqual(d.secoes, TEXTO_AVISO.secoes);
@@ -110,7 +110,7 @@ describe('GET /monitoramento/aviso', () => {
     const texto = JSON.stringify(r.body.dados);
     assert.match(texto, /artigo 7º, inciso IX/);
     assert.match(texto, /artigo 46/);
-    for (const termo of ['Programas instalados', 'Sistema operacional', 'Portas de rede', 'Arquivos maliciosos em pastas de risco', 'nunca o disco inteiro', 'O conteúdo dos arquivos não é enviado ao Baluarte', 'O Colaborador não possui permissão', 'inventário técnico mais recente', 'encarregado pelo tratamento de dados pessoais'])
+    for (const termo of ['Programas instalados', 'Sistema operacional', 'Portas de rede', 'Arquivos maliciosos em pastas de risco', 'incluindo as subpastas', 'nunca o disco inteiro', 'que pode conter o nome da pasta do usuário', 'sem o caminho do arquivo', 'trilha de auditoria da plataforma', 'O conteúdo dos arquivos não é enviado ao Baluarte', 'O Colaborador não possui permissão', 'inventário técnico mais recente', 'encarregado pelo tratamento de dados pessoais'])
       assert.ok(texto.includes(termo), `o texto não fala de "${termo}"`);
     for (const naoColetado of ['Arquivos pessoais ou documentos', 'e-mails', 'Histórico de navegação', 'teclado', 'Capturas de tela', 'localização'])
       assert.ok(texto.includes(naoColetado), `o texto não diz que não coleta "${naoColetado}"`);
@@ -128,9 +128,9 @@ describe('GET /monitoramento/aviso', () => {
     assert.ok(texto.includes('uma nova confirmação de ciência será solicitada'));
   });
 
-  it('a versão em vigor é o rascunho do W02 (2026-12-04), ainda não aprovado; a de 19/10 deixou de valer', () => {
-    assert.equal(VERSAO_AVISO, '2026-12-04');
-    assert.equal(AVISO_RASCUNHO, true);
+  it('a versão em vigor é o texto do W02 (2026-12-05), autorizado pelo Leo em 05/12/2026; a de 19/10 e o rascunho de 04/12 deixaram de valer', () => {
+    assert.equal(VERSAO_AVISO, '2026-12-05');
+    assert.equal(AVISO_RASCUNHO, false);
   });
 });
 

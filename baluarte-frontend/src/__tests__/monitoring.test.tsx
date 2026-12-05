@@ -106,7 +106,8 @@ describe('cópia do texto no mock', () => {
 
 describe('página "Monitoramento da estação"', () => {
   it('mostra o texto vindo da API, a versão e o botão de ciência (texto aprovado, sem a pílula de rascunho)', async () => {
-    // W02: o texto em vigor no mock (2026-12-04) ainda é rascunho; aqui ele vem como aprovado.
+    // O texto em vigor no mock (2026-12-05) já é aprovado; o draft fica fixo aqui para o teste
+    // não depender do texto da vez (o rascunho tem teste próprio, abaixo).
     const original = mockApi.getMonitoringNotice.bind(mockApi);
     vi.spyOn(mockApi, 'getMonitoringNotice').mockImplementation(async () => ({
       ...(await original()),
