@@ -1,6 +1,7 @@
 import type { Request, Response, NextFunction } from 'express';
 import type { TokenPayload } from '../models/auth.model.js';
 import { VERSAO_AVISO } from '../models/avisoMonitoramento.model.js';
+import { PERFIL_ALUNO } from '../models/dominio.model.js';
 import type { UsuarioAtual } from '../models/usuario.model.js';
 import { buscarParaSessao } from '../repositories/usuario.repository.js';
 import { emitidoAntes, verificarToken } from '../services/token.service.js';
@@ -33,7 +34,7 @@ export function tokenDe(req: Request): TokenPayload {
 // vem na mesma consulta do usuario (buscarParaSessao), sem consulta extra por requisicao.
 // Espelha o contrato do stub: ausente -> 401 TOKEN_AUSENTE; invalido -> 401 TOKEN_INVALIDO.
 // Codigos adicionais: 401 USUARIO_REMOVIDO (conta excluida) e 401 USUARIO_INATIVO (conta inativada).
-export function exigeSessao(req: Request, res: Response, next: NextFunction): void {
+function carregarSessao(req: Request, res: Response, next: NextFunction, aceitaAluno: boolean): void {
   const auth = req.headers['authorization'] || '';
   const token = auth.replace(/^Bearer\s+/i, '').trim();
   if (!token) return erro(res, 401, 'Token não fornecido', 'TOKEN_AUSENTE');
@@ -49,6 +50,11 @@ export function exigeSessao(req: Request, res: Response, next: NextFunction): vo
         return erro(res, 401, 'Sessão encerrada: a senha foi redefinida', 'SENHA_REDEFINIDA');
       if (emitidoAntes(payload, usuario.sessaoEncerradaEm))
         return erro(res, 401, 'Sessão encerrada', 'SESSAO_ENCERRADA');
+      // Isolamento da area publica de aulas (#12): o perfil Aluno nasce do cadastro aberto e so
+      // entra onde a rota aceita de proposito. Fechado por padrao: toda rota com exigeSessao ou
+      // exigeToken recusa o Aluno aqui, antes do RBAC, mesmo que alguem esqueca o exigePerfil.
+      if (usuario.perfil === PERFIL_ALUNO && !aceitaAluno)
+        return erro(res, 403, 'Acesso negado para o seu perfil', 'PERFIL_SEM_PERMISSAO');
       const r = req as RequestAutenticada;
       r.usuario = payload;
       r.usuarioAtual = usuario;
@@ -58,6 +64,31 @@ export function exigeSessao(req: Request, res: Response, next: NextFunction): vo
       console.error('[auth] falha ao carregar usuário', e);
       erro(res, 500, 'Erro interno no servidor', 'ERRO_INTERNO');
     });
+}
+
+export function exigeSessao(req: Request, res: Response, next: NextFunction): void {
+  carregarSessao(req, res, next, false);
+}
+
+/**
+ * Sessao valida que ACEITA o perfil Aluno (#12): so POST /auth/logout, POST /auth/renovar e
+ * GET /me, que a area de aulas precisa para manter e encerrar a sessao. Liberar outra rota
+ * para o Aluno e decisao explicita e muda a lista de tests/seguranca/isolamento-aluno.test.ts.
+ */
+export function exigeSessaoComAluno(req: Request, res: Response, next: NextFunction): void {
+  carregarSessao(req, res, next, true);
+}
+
+/**
+ * Rotas de aulas (#12): sessao que aceita o Aluno; para os perfis internos vale tambem o gate de
+ * ciencia do aviso (como exigeToken). O Aluno nao tem estacao monitorada, entao o aviso nao se
+ * aplica a ele. Depois vem o exigePerfil da rota, como sempre.
+ */
+export function exigeTokenAulas(req: Request, res: Response, next: NextFunction): void {
+  carregarSessao(req, res, () => {
+    if ((req as RequestAutenticada).usuarioAtual?.perfil === PERFIL_ALUNO) return next();
+    exigeCienciaAviso(req, res, next);
+  }, true);
 }
 
 // Gate de ciencia do aviso de monitoramento (B18 + refatoracao "opcao C" do Leo, 19/10/2026):

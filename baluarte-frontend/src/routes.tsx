@@ -34,6 +34,17 @@ const AuditLogPage = lazy(() => import('@/pages/Audit/AuditLogPage'));
 const IntegrationsPage = lazy(() => import('@/pages/Integrations/IntegrationsPage'));
 const SettingsPage = lazy(() => import('@/pages/Settings/SettingsPage'));
 const MonitoringNoticePage = lazy(() => import('@/pages/Monitoring/MonitoringNoticePage'));
+const AulasLayout = lazy(() => import('@/pages/Aulas/AulasLayout'));
+const AulasPage = lazy(() => import('@/pages/Aulas/AulasPage'));
+const AulasEntrarPage = lazy(() =>
+  import('@/pages/Aulas/AulasAcessoPages').then((m) => ({ default: m.AulasEntrarPage })),
+);
+const AulasCadastroPage = lazy(() =>
+  import('@/pages/Aulas/AulasAcessoPages').then((m) => ({ default: m.AulasCadastroPage })),
+);
+const AulasConfirmarPage = lazy(() =>
+  import('@/pages/Aulas/AulasAcessoPages').then((m) => ({ default: m.AulasConfirmarPage })),
+);
 
 function page(element: ReactNode): ReactNode {
   return <Suspense fallback={<LoadingSpinner label="Carregando página…" />}>{element}</Suspense>;
@@ -52,7 +63,7 @@ function NotFound() {
 
 /**
  * Hierarquia de rotas.
- *  - Públicas: /login, /reset-password, /definir-senha, /about,
+ *  - Públicas: /login, /reset-password, /definir-senha, /about, a área de aulas (/aulas, #12),
  *    /t/:token e /t/:token/reportar (links do e-mail simulado da campanha)
  *  - Protegidas (qualquer perfil): /dashboard, /files, /training/:id, /settings, /monitoring
  *  - Admin + Analista: /vulnerabilities[/:id], /assets[/new], /scans, /stations[/:id], /trainings,
@@ -60,6 +71,17 @@ function NotFound() {
  *  - Admin: /users, /users/new, /users/:id/edit, /audit, /integrations
  */
 export const routes: RouteObject[] = [
+  {
+    // Plataforma pública de videoaulas (#12): casca e sessão próprias, fora do painel. A conta
+    // Aluno do cadastro aberto só existe aqui; o servidor a recusa em todas as outras rotas.
+    element: page(<AulasLayout />),
+    children: [
+      { path: '/aulas', element: page(<AulasPage />) },
+      { path: '/aulas/entrar', element: page(<AulasEntrarPage />) },
+      { path: '/aulas/cadastro', element: page(<AulasCadastroPage />) },
+      { path: '/aulas/confirmar', element: page(<AulasConfirmarPage />) },
+    ],
+  },
   {
     element: <PublicLayout />,
     children: [

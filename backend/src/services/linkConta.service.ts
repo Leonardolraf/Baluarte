@@ -46,7 +46,26 @@ interface Destinatario {
   email: string;
 }
 
-function mensagem(tipo: TipoLink, nome: string, link: string) {
+/** Conta comum (convite do administrador) ou conta Aluno do cadastro aberto das aulas (#12). */
+export type DestinoLink = 'sistema' | 'aulas';
+
+function mensagem(tipo: TipoLink, nome: string, link: string, destino: DestinoLink) {
+  if (tipo === 'CONVITE' && destino === 'aulas') {
+    return {
+      assunto: 'Baluarte Aulas: confirme seu e-mail',
+      texto:
+        `Olá, ${nome}.
+
+` +
+        'Recebemos um cadastro com este e-mail na área de aulas do Baluarte. Para confirmar o e-mail e criar ' +
+        `sua senha, use o link abaixo (válido por ${validadeEmTexto(VALIDADE_LINK_MS.CONVITE)} e de uso único):
+
+${link}
+
+` +
+        'Se não foi você que se cadastrou, ignore este e-mail: a conta não é ativada sem a confirmação.',
+    };
+  }
   if (tipo === 'CONVITE') {
     return {
       assunto: 'Baluarte: crie sua senha de acesso',
@@ -71,7 +90,7 @@ function mensagem(tipo: TipoLink, nome: string, link: string) {
  * Gera um link de conta, grava so o hash do token e envia o e-mail. Um convite novo
  * invalida os convites anteriores da mesma pessoa. Devolve se o e-mail saiu.
  */
-export async function emitirLinkConta(usuario: Destinatario, tipo: TipoLink): Promise<boolean> {
+export async function emitirLinkConta(usuario: Destinatario, tipo: TipoLink, destino: DestinoLink = 'sistema'): Promise<boolean> {
   const token = gerarTokenLink();
   await gravarLinkConta({
     userId: usuario.id,
@@ -79,8 +98,9 @@ export async function emitirLinkConta(usuario: Destinatario, tipo: TipoLink): Pr
     tokenHash: hashToken(token),
     expiraEm: new Date(Date.now() + VALIDADE_LINK_MS[tipo]),
   });
-  const rota = tipo === 'CONVITE' ? 'definir-senha' : 'reset-password';
-  const { assunto, texto } = mensagem(tipo, usuario.nome, `${urlFrontend()}/${rota}?token=${token}`);
+  // O link da conta Aluno abre a tela propria da area de aulas (mesma API de confirmacao).
+  const rota = tipo === 'RESET' ? 'reset-password' : destino === 'aulas' ? 'aulas/confirmar' : 'definir-senha';
+  const { assunto, texto } = mensagem(tipo, usuario.nome, `${urlFrontend()}/${rota}?token=${token}`, destino);
   return enviarEmail({ para: usuario.email, assunto, texto }, { transacional: true });
 }
 

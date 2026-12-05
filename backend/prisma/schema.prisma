@@ -26,7 +26,7 @@ model User {
   nome      String
   email     String   @unique @db.Citext
   senhaHash String
-  perfil    String   @default("Analista") // CHECK: Administrador | Analista | Colaborador
+  perfil    String   @default("Analista") // CHECK: Administrador | Analista | Colaborador | Aluno (#12, area publica de aulas)
   status    String   @default("Ativo")    // CHECK: Ativo | Inativo | Pendente
   criadoEm  DateTime @default(now())
   // Marca a ultima redefinicao de senha: tokens JWT emitidos antes disso deixam de valer.
@@ -45,6 +45,7 @@ model User {
   analises     FileScan[]
   reservasAnalise FileScanReserva[]
   ciencias     MonitoringAcknowledgement[]
+  progressosAula AulaProgresso[]
 
   @@index([departmentId])
 }
@@ -538,4 +539,46 @@ model ApiTokenEvento {
 
   @@index([chave, criadoEm])
   @@index([criadoEm])
+}
+
+// Plataforma publica de videoaulas (#12). A aula so guarda a URL do video (YouTube ou Vimeo em
+// modo embed, ou arquivo estatico por HTTPS): a API nao recebe upload de video. `fonte` cita a
+// origem quando o video e de terceiros. Quem gerencia e o Administrador.
+model Aula {
+  id           String          @id @default(cuid())
+  titulo       String          // CHECK: 1 a 120 caracteres
+  descricao    String          // CHECK: 1 a 2000 caracteres
+  videoUrl     String          // CHECK: https://, ate 500 caracteres (formato fino no model)
+  fonte        String?         // CHECK: 1 a 300 caracteres
+  ordem        Int             // CHECK: 1 a 10000
+  criadoEm     DateTime        @default(now())
+  atualizadoEm DateTime        @updatedAt
+  progressos   AulaProgresso[]
+
+  @@index([ordem])
+}
+
+// Progresso por pessoa: uma linha por aula concluida. Cai junto com a aula ou com a conta.
+model AulaProgresso {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  aulaId      String
+  aula        Aula     @relation(fields: [aulaId], references: [id], onDelete: Cascade)
+  concluidaEm DateTime @default(now())
+
+  @@unique([userId, aulaId])
+  @@index([aulaId])
+}
+
+// Pedidos de cadastro aberto na area de aulas (#12): o limitador reserva a vaga ANTES de criar a
+// conta e enviar o e-mail (DT09), por e-mail e no total da janela. Linhas antigas sao podadas
+// no proprio pedido seguinte.
+model CadastroAlunoPedido {
+  id       String   @id
+  email    String   @db.Citext
+  criadoEm DateTime @default(now())
+
+  @@index([criadoEm])
+  @@index([email, criadoEm])
 }

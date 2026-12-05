@@ -435,6 +435,14 @@ export const realApi: BaluarteApi = {
       url: '/login',
       data: { email: credentials.email.trim(), senha: credentials.password },
     });
+    // A conta Aluno do cadastro aberto (#12) é só da área de aulas: o painel não a aceita (o
+    // servidor recusa o Aluno em toda rota daqui com 403) e o token não é guardado.
+    if (raw.perfil === 'Aluno')
+      throw new HttpError(
+        403,
+        'CONTA_DA_AREA_DE_AULAS',
+        'Esta conta é da área de aulas. Entre pela página Baluarte Aulas (/aulas/entrar).',
+      );
     // O nome completo vem de /me. O token vai no cabeçalho desta chamada, sem
     // tocar no storage: quem persiste a sessão é o AuthContext, depois do sucesso.
     let user: AuthUser;

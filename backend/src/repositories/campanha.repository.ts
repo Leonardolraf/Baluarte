@@ -1,10 +1,11 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/db.js';
 import { reservaValidaDesde } from './analiseArquivo.repository.js';
+import { SO_INTERNOS } from './usuario.repository.js';
 
-/** Usuarios pelos e-mails (citext: ignora maiusculas). */
+/** Usuarios internos pelos e-mails (citext: ignora maiusculas). Conta Aluno (#12) conta como nao cadastrada. */
 export function usuariosPorEmail(emails: string[]) {
-  return prisma.user.findMany({ where: { email: { in: emails } }, select: { id: true, nome: true, email: true, status: true } });
+  return prisma.user.findMany({ where: { email: { in: emails }, ...SO_INTERNOS }, select: { id: true, nome: true, email: true, status: true } });
 }
 
 /**
@@ -14,7 +15,7 @@ export function usuariosPorEmail(emails: string[]) {
  */
 export function candidatosDestinatario(departamentos: string[] | null) {
   return prisma.user.findMany({
-    where: departamentos ? { departmentId: { in: departamentos } } : {},
+    where: departamentos ? { departmentId: { in: departamentos }, ...SO_INTERNOS } : SO_INTERNOS,
     select: { id: true, nome: true, email: true, status: true, department: { select: { name: true } } },
     orderBy: [{ nome: 'asc' }, { email: 'asc' }],
   });

@@ -5,6 +5,7 @@ import { rotasAgente } from './agente.routes.js';
 import { rotasAtivos } from './ativo.routes.js';
 import { rotasAvisoMonitoramento } from './avisoMonitoramento.routes.js';
 import { rotasAuditoria } from './auditoria.routes.js';
+import { rotasAulas } from './aula.routes.js';
 import { rotasAuth } from './auth.routes.js';
 import { rotasCampanhas } from './campanha.routes.js';
 import { rotasDashboard } from './dashboard.routes.js';
@@ -41,3 +42,4 @@ rotasAvisoMonitoramento(apiRouter);
 // W03: tokens da API externa (tela de integracoes) e a propria API externa (/v1, por token).
 rotasTokensApi(apiRouter);
 rotasApiExterna(apiRouter);
+rotasAulas(apiRouter);

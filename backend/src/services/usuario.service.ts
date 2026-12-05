@@ -1,3 +1,4 @@
+import { PERFIL_ALUNO } from '../models/dominio.model.js';
 import type { AlteracaoUsuario, Ator, CadastroUsuario, PerfilProprio, UsuarioAtual } from '../models/usuario.model.js';
 import { nomeDoDepartamento, resolverDepartamento } from '../repositories/departamento.repository.js';
 import * as repo from '../repositories/usuario.repository.js';
@@ -66,7 +67,8 @@ export async function perfilDe(u: UsuarioAtual): Promise<PerfilProprio> {
     perfil: u.perfil,
     status: u.status,
     departamento: await nomeDoDepartamento(u.departmentId),
-    cienciaAvisoPendente: u.cienciaAvisoEm === null,
+    // O Aluno (#12) nao tem estacao monitorada: o aviso nao se aplica a ele.
+    cienciaAvisoPendente: u.perfil !== PERFIL_ALUNO && u.cienciaAvisoEm === null,
   };
 }
 
@@ -80,7 +82,7 @@ export async function atualizar(ator: Ator, id: string, dados: AlteracaoUsuario,
   // Regras que dependem do estado atual rodam numa transacao (check-then-act atomico).
   const atualizado = await repo.emTransacao(async (tx) => {
     const alvo = await repo.buscarPorId(id, tx);
-    if (!alvo) falhar(404, 'Usuário não encontrado', 'USUARIO_NAO_ENCONTRADO');
+    if (!alvo || alvo.perfil === PERFIL_ALUNO) falhar(404, 'Usuário não encontrado', 'USUARIO_NAO_ENCONTRADO');
     if (dados.email !== undefined) {
       const dono = await repo.donoDoEmail(dados.email, tx);
       if (dono && dono.id !== alvo.id) falhar(409, 'Email já cadastrado', 'EMAIL_DUPLICADO');
@@ -109,7 +111,7 @@ export async function excluir(ator: Ator, id: string): Promise<void> {
     // Trava a conta antes das contagens: nada novo entra nelas ate o DELETE (ver repo.travar).
     await repo.travar(id, tx);
     const alvo = await repo.buscarPorId(id, tx);
-    if (!alvo) falhar(404, 'Usuário não encontrado', 'USUARIO_NAO_ENCONTRADO');
+    if (!alvo || alvo.perfil === PERFIL_ALUNO) falhar(404, 'Usuário não encontrado', 'USUARIO_NAO_ENCONTRADO');
     if (alvo.perfil === 'Administrador' && alvo.status === 'Ativo' && (await repo.contarOutrosAdmins(tx, alvo.id)) === 0)
       falhar(409, 'Não é possível excluir o único administrador ativo', 'ULTIMO_ADMIN');
     // Quem ja participou de campanha nao e excluido (onDelete: Restrict): apagar
@@ -132,7 +134,7 @@ export async function excluir(ator: Ator, id: string): Promise<void> {
 /** Reenvia o convite de uma conta Pendente (Administrador/Analista). */
 export async function reenviarConvite(ator: Ator, id: string): Promise<string> {
   const alvo = await repo.buscarPorId(id);
-  if (!alvo) falhar(404, 'Usuário não encontrado', 'USUARIO_NAO_ENCONTRADO');
+  if (!alvo || alvo.perfil === PERFIL_ALUNO) falhar(404, 'Usuário não encontrado', 'USUARIO_NAO_ENCONTRADO');
   // Mesma regra do cadastro: so o Administrador cuida de contas de Administrador.
   if (alvo.perfil === 'Administrador' && ator.perfil !== 'Administrador')
     falhar(403, 'Acesso negado para o seu perfil', 'PERFIL_SEM_PERMISSAO');
@@ -151,7 +153,7 @@ export async function reenviarConvite(ator: Ator, id: string): Promise<string> {
  */
 export async function enviarRedefinicao(ator: Ator, id: string): Promise<string> {
   const alvo = await repo.buscarPorId(id);
-  if (!alvo) falhar(404, 'Usuário não encontrado', 'USUARIO_NAO_ENCONTRADO');
+  if (!alvo || alvo.perfil === PERFIL_ALUNO) falhar(404, 'Usuário não encontrado', 'USUARIO_NAO_ENCONTRADO');
   if (alvo.status !== 'Ativo') falhar(409, 'O link de redefinição só é enviado para contas ativas', 'USUARIO_NAO_ATIVO');
   if (!(await emitirLinkConta(alvo, 'RESET')))
     falhar(502, 'Não foi possível enviar o e-mail. Tente novamente.', 'EMAIL_NAO_ENVIADO');

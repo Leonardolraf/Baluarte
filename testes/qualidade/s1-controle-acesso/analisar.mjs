@@ -32,7 +32,7 @@ const rotas = [];
 for (const camada of apiRouter.stack) {
   if (!camada.route) continue;
   const nomes = camada.route.stack.map((l) => l.name);
-  const protegida = nomes.includes('exigeToken') || nomes.includes('exigeSessao');
+  const protegida = ['exigeToken', 'exigeSessao', 'exigeSessaoComAluno', 'exigeTokenAulas'].some((n) => nomes.includes(n));
   for (const metodo of Object.keys(camada.route.methods)) {
     const caminho = camada.route.path;
     const perfis = perfisDe(metodo, caminho);

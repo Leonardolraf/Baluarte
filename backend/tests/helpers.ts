@@ -203,9 +203,9 @@ type Perfil = 'Administrador' | 'Analista' | 'Colaborador';
  * Token do link mais recente enviado a um e-mail (caixa de saida em memoria). Filtra pela
  * rota do link: 'definir-senha' (convite) ou 'reset-password' (redefinicao).
  */
-export async function tokenDoEmail(email: string, rota?: 'definir-senha' | 'reset-password'): Promise<string | null> {
+export async function tokenDoEmail(email: string, rota?: 'definir-senha' | 'reset-password' | 'aulas/confirmar'): Promise<string | null> {
   const { caixaDeSaida } = await import('../src/config/email.js');
-  const padrao = new RegExp(`/(${rota ?? 'definir-senha|reset-password'})\\?token=([0-9a-f]{64})`);
+  const padrao = new RegExp(`/(${rota ?? 'definir-senha|reset-password|aulas/confirmar'})\\?token=([0-9a-f]{64})`);
   for (let i = caixaDeSaida.length - 1; i >= 0; i--) {
     const m = caixaDeSaida[i].para.toLowerCase() === email.toLowerCase() ? caixaDeSaida[i].texto.match(padrao) : null;
     if (m) return m[2];
@@ -266,4 +266,22 @@ export async function baixar(path: string, token?: string): Promise<Download> {
   let body: any = {};
   if ((res.headers.get('content-type') ?? '').includes('application/json')) body = JSON.parse(corpo.toString('utf8'));
   return { status: res.status, headers: res.headers, corpo, body };
+}
+
+/**
+ * Conta Aluno pelo cadastro aberto das aulas (#12): cadastra, confirma o e-mail pelo link (criando
+ * a senha SENHA_CONTA) e entra. Devolve o id, o e-mail e o token da sessao.
+ */
+export async function criarAluno(prefixo = 'aluno'): Promise<{ id: string; email: string; token: string }> {
+  const email = emailUnico(prefixo);
+  const r = await chamar('POST', '/aulas/cadastro', { body: { nome: `Aluno ${prefixo}`, email } });
+  assert.equal(r.status, 202, JSON.stringify(r.body));
+  const link = await tokenDoEmail(email, 'aulas/confirmar');
+  assert.ok(link, `esperava o e-mail de confirmação para ${email}`);
+  const c = await chamar('POST', '/auth/reset-password/confirm', { body: { token: link, novaSenha: SENHA_CONTA } });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+  const token = await login(email, SENHA_CONTA);
+  const me = await chamar('GET', '/me', { token });
+  assert.equal(me.status, 200, JSON.stringify(me.body));
+  return { id: me.body.dados.id as string, email, token };
 }

@@ -10,7 +10,7 @@ prepararBanco(import.meta.url);
 
 const { prisma } = await import('../src/config/db.js');
 const { dadosAchado } = await import('../src/models/catalogoAchado.model.js');
-const { PERFIS, STATUS_USUARIO, TIPOS_ATIVO, STATUS_FINDING, TEMPLATES } = await import('../src/models/dominio.model.js');
+const { PERFIS_BANCO, STATUS_USUARIO, TIPOS_ATIVO, STATUS_FINDING, TEMPLATES } = await import('../src/models/dominio.model.js');
 
 after(() => prisma.$disconnect());
 
@@ -30,7 +30,7 @@ const usuario = (extra: Record<string, unknown> = {}) =>
 
 describe('CHECK: valores fixos garantidos pelo banco', () => {
   it('aceita todos os valores das listas de src/models/dominio.model.ts', async () => {
-    for (const perfil of PERFIS) for (const status of STATUS_USUARIO) await usuario({ perfil, status });
+    for (const perfil of PERFIS_BANCO) for (const status of STATUS_USUARIO) await usuario({ perfil, status });
     for (const tipo of TIPOS_ATIVO) await prisma.asset.create({ data: { nome: 'A', host: `h${++seq}.empresa.com`, tipo } });
     for (const template of TEMPLATES) await prisma.campaign.create({ data: { nome: 'C', template } });
     const asset = await prisma.asset.create({ data: { nome: 'A', host: `h${++seq}.empresa.com`, tipo: 'Servidor' } });
